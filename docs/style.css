@@ -121,6 +121,25 @@ main.wrap { padding-top: 20px; padding-bottom: 32px; }
 
 .foot { color: var(--muted); font-size: 13px; padding-bottom: 40px; }
 
+/* The link to the "Previous years" page, at the bottom of the main page. */
+.past-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 8px 0 20px;
+  padding: 18px 22px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  color: var(--ink);
+  text-decoration: none;
+}
+.past-link:hover { border-color: var(--pine); }
+.past-link b { display: block; font-family: var(--display); font-size: 22px; font-weight: 700; margin-bottom: 2px; }
+.past-link b + span { color: var(--muted); font-size: 15px; }
+.past-link .arrow { font-size: 26px; color: var(--pine); }
+
 .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
 .grow { flex: 1 1 200px; min-width: 0; }
 .muted { color: var(--muted); }

@@ -243,8 +243,8 @@
   }
 
   function nameField(id) {
-    return '<label class="field"><span>Your name</span><input type="text" id="' + id +
-      '" maxlength="40" autocomplete="name" value="' + h(store.get('name', '')) + '">' +
+    return '<label class="field"><span>Your nickname</span><input type="text" id="' + id +
+      '" maxlength="40" autocomplete="nickname" value="' + h(store.get('name', '')) + '">' +
       '<span class="msg" id="' + id + '-msg"></span></label>';
   }
 
@@ -424,16 +424,31 @@
     var per = state.perPerson;
     var bySlot = {};
     if (opts.entry) opts.entry.songs.forEach(function (s) { bySlot[s.slot] = s; });
-    var html = '<form class="entry-form" novalidate><label class="field"><span>Your name</span>' +
-      '<input type="text" name="player" maxlength="40" autocomplete="name" value="' +
-      h(opts.entry ? opts.entry.name : store.get('name', '')) + '"><small>Your name stays hidden until the reveal. ' +
-      'Use the same name in every round, because the site uses it to find your songs.</small></label>';
+    var html = '<form class="entry-form" novalidate' + (opts.entry ? '' : ' data-new') + '><label class="field"><span>Your nickname</span>' +
+      '<input type="text" name="player" maxlength="40" autocomplete="nickname" value="' +
+      h(opts.entry ? opts.entry.name : store.get('name', '')) + '">' +
+      '<small>Choose a nickname that nobody else in the family uses. For example, if there are two Davids, one of you ' +
+      'could be "David S" or "Uncle Dave". Your nickname stays hidden until the reveal. Use the same one in every round, ' +
+      'because the site uses it to find your songs.</small><span class="msg name-msg"></span></label>';
     for (var i = 0; i < per; i++) html += slotBlock(i, bySlot[i + 1], per);
     return html + '<div class="row"><button class="primary" type="submit">' + h(opts.button) + '</button></div><p class="msg"></p></form>';
   }
 
   function wireEntryForm(form, onSubmit) {
     $$('.slot', form).forEach(wireSlot);
+    // On a new entry, warn as soon as the nickname matches someone who has already submitted.
+    if (form.hasAttribute('data-new')) {
+      var input = form.elements.player;
+      var nameMsg = $('.name-msg', form);
+      var check = function () {
+        var key = normName(input.value);
+        var taken = key && (state.submitters || []).some(function (s) { return normName(s.name) === key; });
+        setMsg(nameMsg, taken ? 'Someone has already entered songs as "' + input.value.trim() + '". If they are ' +
+          'yours, use "Change your songs" below. If not, add your last initial or choose another nickname.' : '', 'err');
+      };
+      input.addEventListener('input', check);
+      check();
+    }
     form.onsubmit = function (ev) {
       ev.preventDefault();
       onSubmit({ name: form.elements.player.value, songs: $$('.slot', form).map(readSlot) });
@@ -463,7 +478,7 @@
       '</ol><p class="muted small">Nobody can see who picked a song until the reveal.</p>' +
       entryForm({ button: 'Submit my ' + what }) + '</div>';
     html += '<div class="card"><details class="more" id="change"><summary>Already submitted? Change your ' + what + '</summary>' +
-      '<div class="row"><input type="text" id="find-name" class="grow" placeholder="Your name" autocomplete="name" style="max-width:260px" value="' +
+      '<div class="row"><input type="text" id="find-name" class="grow" placeholder="Your nickname" autocomplete="nickname" style="max-width:260px" value="' +
       h(store.get('name', '')) + '"><button class="ghost" id="find-go">Find my ' + what + '</button></div>' +
       '<p class="msg" id="find-msg"></p><div id="edit-area"></div></details></div>';
     var subs = state.submitters || [];
@@ -481,7 +496,7 @@
         lookups = {};
         $('#submit-card').innerHTML = '<h2>Thanks, ' + h(data.name) + '!</h2><p>' + countText(data.count, data.per) + ' ' +
           (data.count >= data.per ? 'To change any of them before submissions close' : 'To add the rest before submissions close') +
-          ', open <b>Change your ' + what + '</b> below and enter your name. Use the same name in the later rounds too.</p>' +
+          ', open <b>Change your ' + what + '</b> below and enter your nickname. Use the same nickname in the later rounds too.</p>' +
           '<button class="ghost" id="done">Done</button>';
         $('#done').onclick = load;
       });
@@ -500,7 +515,7 @@
     findEntry(name).then(function (entry) {
       if (!entry) {
         area.innerHTML = '';
-        setMsg(msgEl, name ? 'No songs are entered under "' + name + '". Use the name that you submitted with (the list is below).' : 'Enter your name.', 'err');
+        setMsg(msgEl, name ? 'No songs are entered under "' + name + '". Use the nickname that you submitted with (the list is below).' : 'Enter your nickname.', 'err');
         return;
       }
       setMsg(msgEl, '');
@@ -586,8 +601,8 @@
       '<p>The list below shows how many players knew each song. If you are happy with your songs, you don\'t need to do ' +
       'anything. If one of your songs was better known than you hoped, you can swap it for a different song. Other players ' +
       'will see that a song was swapped, but not who swapped it.</p>' +
-      '<label class="field"><span>Your name</span><span class="row">' +
-      '<input type="text" id="find-name" autocomplete="name" style="max-width:260px" value="' + h(name) + '">' +
+      '<label class="field"><span>Your nickname</span><span class="row">' +
+      '<input type="text" id="find-name" autocomplete="nickname" style="max-width:260px" value="' + h(name) + '">' +
       '<button class="ghost" id="find-go" type="button">Show my songs</button></span></label>' +
       '<p class="msg" id="find-msg"></p></div>';
     html += '<div class="card"><h2>How well known was each song?</h2><p>' + plural(state.checkers, 'player') +
@@ -610,7 +625,7 @@
     findEntry(name).then(function (entry) {
       drawFamList(entry);
       if (!entry) {
-        if (loud) setMsg(msg, name ? 'No songs are entered under "' + name + '". Use the name that you submitted with.' : 'Enter your name.', 'err');
+        if (loud) setMsg(msg, name ? 'No songs are entered under "' + name + '". Use the nickname that you submitted with.' : 'Enter your nickname.', 'err');
         else setMsg(msg, '');
         return;
       }

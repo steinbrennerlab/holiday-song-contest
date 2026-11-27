@@ -24,7 +24,7 @@ talks about the songs together at the live reveal.
 
 | # | Phase | What players see | What players do |
 |---|---|---|---|
-| 1 | Submit | A form with three song slots, and the names of the players who have submitted | Enter their name and the title and artist of each song, and check the YouTube video that the site found. They can send fewer songs and add the rest later |
+| 1 | Submit | A form with three song slots, and the names of the players who have submitted | Enter a nickname that nobody else uses, and the title and artist of each song, and check the YouTube video that the site found. They can send fewer songs and add the rest later |
 | 2 | Songs we know | The songs in a shuffled order (with no names), a link to play them all, and the list of players | Enter their name and tick every song that they already know |
 | 3 | Swap | How many players knew each song | If they want to, swap any of their songs for a different one |
 | 4 | Listen & vote | The final list of songs, including any swaps, and a link to play them all | Enter their name, give out points (20 in total, and at most 5 to one song), and guess who picked each song. The guesses are optional |
@@ -145,8 +145,12 @@ page open, the page checks for a new phase when they come back to the tab.
 5. **Phase 5.** Set `phase` to `5`. Everyone sees the results. Use **Download CSV** on the page
    to keep a copy.
 
-Ask everyone to use the same name in every round, because the site uses the name to connect a
-player's songs, their list of known songs and their votes. Each device remembers the name.
+Each player chooses a nickname that nobody else uses, such as "David S" when there are two
+Davids. Ask everyone to use the same nickname in every round, because the site uses it to
+connect a player's songs, their list of known songs and their votes. Capital letters, spaces
+and punctuation don't matter. If someone types a nickname that is already taken, the submit
+form warns them right away, and the backend refuses a second set of songs under it. Each device
+remembers the nickname.
 
 ### Spotify and YouTube Music playlists
 

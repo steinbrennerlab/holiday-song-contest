@@ -299,8 +299,8 @@ function text_(v, field, label, required) {
 }
 
 function playerName_(v) {
-  var name = text_(v, 'name', 'your name', true);
-  if (!normName_(name)) fail_('Please use letters or numbers in your name.');
+  var name = text_(v, 'name', 'your nickname', true);
+  if (!normName_(name)) fail_('Please use letters or numbers in your nickname.');
   return name;
 }
 
@@ -434,7 +434,7 @@ function songsOf_(songs, name) {
 
 function noSongsMessage_(name) {
   return 'No songs are entered under "' + String(name || '').trim() +
-    '". Use the exact name you submitted with (the players are listed on the page).';
+    '". Use the exact nickname you submitted with (the players are listed on the page).';
 }
 
 /** One entry per player: [{name, key, count}], sorted by name. */
@@ -568,8 +568,8 @@ function saveEntry_(body, isNew) {
   var all = readTab_('Songs');
   var mine = songsOf_(all, name);
   if (isNew && mine.length) {
-    fail_('There are already songs under "' + name + '". To change them, use "Change your songs" with your name, ' +
-          'or add a last initial if you are someone else.');
+    fail_('There are already songs under "' + name + '". If they are your songs, use "Change your songs" with this ' +
+          'nickname. If not, someone else is using it, so add your last initial or choose another nickname.');
   }
   if (!isNew && !mine.length) fail_(noSongsMessage_(name));
 
@@ -577,7 +577,7 @@ function saveEntry_(body, isNew) {
   if (!isNew && body.newName !== undefined && String(body.newName).trim()) {
     finalName = playerName_(body.newName);
     if (nameKey_(finalName) !== nameKey_(name) && songsOf_(all, finalName).length) {
-      fail_('Someone else has already entered songs under the name "' + finalName + '".');
+      fail_('Someone else has already entered songs under the nickname "' + finalName + '". Choose a different one.');
     }
   }
 
