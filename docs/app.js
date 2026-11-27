@@ -458,8 +458,8 @@
       '<li><b>Songs we know:</b> everyone ticks the songs that they already know.</li>' +
       '<li><b>Swap:</b> if many people already know one of your songs, you can swap it for another song. This is optional.</li>' +
       '<li><b>Listen &amp; vote:</b> everyone listens to the playlist and gives out ' + state.budget + ' points, up to ' +
-      state.maxPerSong + ' for each song.</li>' +
-      '<li><b>Reveal:</b> we find out who picked each song and who got the most points.</li>' +
+      state.maxPerSong + ' for each song. You can also guess who picked each song.</li>' +
+      '<li><b>Reveal:</b> we find out who picked each song, who got the most points, and who guessed the most songs right.</li>' +
       '</ol><p class="muted small">Nobody can see who picked a song until the reveal.</p>' +
       entryForm({ button: 'Submit my ' + what }) + '</div>';
     html += '<div class="card"><details class="more" id="change"><summary>Already submitted? Change your ' + what + '</summary>' +
@@ -680,20 +680,35 @@
     var budget = state.budget, maxPer = state.maxPerSong;
     var saved = store.get('ballot', { points: {} });
     var pts = {};
+    var guesses = {};
     var mineIds = [];
-    state.songs.forEach(function (s) { pts[s.id] = Math.min(maxPer, (saved.points || {})[s.id] || 0); });
+    var myName = '';
+    var playerKeys = state.players.map(normName);
+    state.songs.forEach(function (s) {
+      pts[s.id] = Math.min(maxPer, (saved.points || {})[s.id] || 0);
+      var g = (saved.guesses || {})[s.id];
+      if (g && playerKeys.indexOf(normName(g)) >= 0) guesses[s.id] = g;
+    });
 
-    var html = '<div class="card"><h2>Listen &amp; vote</h2><p>You have <b>' + plural(budget, 'point') + '</b> to give out, and you can give at most <b>' +
-      maxPer + '</b> to any one song. If you vote again, your new votes replace the old ones.</p>' + listenBar(state.songs) + '</div>';
+    var html = '<div class="card"><h2>Listen &amp; vote</h2><ul class="rules">' +
+      '<li>You have <b>' + plural(budget, 'point') + '</b> to give out, and you can give at most <b>' + maxPer + '</b> to any one song.</li>' +
+      '<li>For each song, you can also guess who picked it. Each player picked ' + plural(state.perPerson, 'song') +
+      '. At the reveal, we find out who guessed the most songs right.</li>' +
+      '<li>If you vote again, your new votes and guesses replace the old ones.</li></ul>' + listenBar(state.songs) + '</div>';
+    var options = '<option value="">Not sure</option>' + state.players.map(function (p) {
+      return '<option value="' + h(p) + '">' + h(p) + '</option>';
+    }).join('');
     html += '<form id="vote-form" class="card">' + nameField('who') +
       '<ul class="songs">' + state.songs.map(function (s) {
         return '<li class="song" data-id="' + h(s.id) + '"><span class="n">' + s.n + '</span>' + thumb(s.video, s.url) + '<div>' +
           songInfo(s, MINE_TAG) +
-          '<div class="vote-tools"><span class="small muted own-note" hidden>You can\'t vote for your own songs.</span>' +
+          '<div class="vote-tools"><span class="small muted own-note" hidden>This is your song, so you can\'t vote for it.</span>' +
           '<span class="stepper"><button type="button" data-d="-1" aria-label="One point less">−</button><output>0</output>' +
-          '<button type="button" data-d="1" aria-label="One point more">+</button></span></div></div></li>';
+          '<button type="button" data-d="1" aria-label="One point more">+</button></span>' +
+          '<label class="guess"><span>Who picked it?</span><select>' + options + '</select></label></div></div></li>';
       }).join('') + '</ul>' +
-      '<div class="dock"><div class="grow"><div class="small"><b id="left"></b></div><div class="pips" id="pips"></div></div>' +
+      '<div class="dock"><div class="grow"><div class="small"><b id="left"></b> <span class="muted" id="guessed"></span></div>' +
+      '<div class="pips" id="pips"></div></div>' +
       '<button class="primary" type="submit">Save my votes</button><p class="msg" style="flex-basis:100%;margin:0"></p></div></form>';
     html += namesList('Players (' + state.voted.length + ' of ' + state.players.length + ' have voted)', state.players, state.voted);
     app.innerHTML = html;
@@ -702,6 +717,10 @@
     function used() { return Object.keys(pts).reduce(function (a, k) { return a + pts[k]; }, 0); }
     function refresh() {
       var u = used();
+      // How many songs each name is guessed for, shown in the menus to help spread the guesses out.
+      var counts = {};
+      Object.keys(guesses).forEach(function (id) { var k = normName(guesses[id]); counts[k] = (counts[k] || 0) + 1; });
+      var me = normName(myName);
       $$('.song[data-id]', form).forEach(function (li) {
         var id = li.getAttribute('data-id');
         var own = mineIds.indexOf(id) >= 0;
@@ -712,8 +731,22 @@
         st.classList.toggle('on', pts[id] > 0);
         st.querySelector('[data-d="-1"]').disabled = pts[id] <= 0;
         st.querySelector('[data-d="1"]').disabled = pts[id] >= maxPer || u >= budget;
+        var guess = $('.guess', li);
+        guess.hidden = own;
+        var sel = $('select', guess);
+        $$('option', sel).forEach(function (o) {
+          if (!o.value) return;
+          var k = normName(o.value);
+          o.disabled = !!me && k === me;
+          o.textContent = o.value + (counts[k] ? ' (' + plural(counts[k], 'song') + ' so far)' : '');
+        });
+        sel.value = guesses[id] || '';
+        sel.classList.toggle('on', !!guesses[id]);
       });
       var left = budget - u;
+      var guessable = state.songs.length - mineIds.length;
+      var nGuessed = Object.keys(guesses).length;
+      $('#guessed').textContent = nGuessed ? '· ' + nGuessed + ' of ' + guessable + ' songs guessed' : '';
       $('#left').textContent = left === 0 ? 'You have given out all ' + budget + ' points.' : left + ' of ' + budget + ' points left';
       var pips = '';
       for (var i = 0; i < budget && budget <= 40; i++) pips += '<i' + (i < u ? '' : ' class="left"') + '></i>';
@@ -727,13 +760,25 @@
       if (used() > budget) pts[id]--;
       refresh();
     });
+    form.addEventListener('change', function (ev) {
+      if (!ev.target.matches('.guess select')) return;
+      var id = ev.target.closest('.song').getAttribute('data-id');
+      if (ev.target.value) guesses[id] = ev.target.value;
+      else delete guesses[id];
+      refresh();
+    });
     refresh();
 
     // When a player types their name, the page locks their own songs (and removes any points
-    // on them). A name that has no songs gets a warning, because only players can vote.
+    // and guesses on them, and any guesses of their own name). A name that has no songs gets a
+    // warning, because only players can vote.
     watchName($('#who'), function (entry, name) {
       mineIds = idsOf(entry);
-      mineIds.forEach(function (id) { pts[id] = 0; });
+      myName = entry ? entry.name : '';
+      mineIds.forEach(function (id) { pts[id] = 0; delete guesses[id]; });
+      Object.keys(guesses).forEach(function (id) {
+        if (myName && normName(guesses[id]) === normName(myName)) delete guesses[id];
+      });
       tagMine(form, mineIds);
       refresh();
       warnUnknownName($('#who-msg'), entry, name);
@@ -744,13 +789,18 @@
       var name = $('#who').value.trim();
       var points = {};
       Object.keys(pts).forEach(function (k) { if (pts[k]) points[k] = pts[k]; });
+      var picks = {};
+      Object.keys(guesses).forEach(function (k) { picks[k] = guesses[k]; });
       var msg = $('.dock .msg', form);
-      act($('button[type=submit]', form), msg, { action: 'vote', name: name, points: points }, function (data) {
+      act($('button[type=submit]', form), msg, { action: 'vote', name: name, points: points, guesses: picks }, function (data) {
         store.set('name', name);
-        store.set('ballot', { points: points });
+        store.set('ballot', { points: points, guesses: picks });
         var left = budget - data.total;
-        setMsg(msg, 'Your votes are saved. ' + (left ? 'You still have ' + plural(left, 'point') +
-          ' left. To use them, add them and save again.' : 'Thanks for voting!'), 'ok');
+        var unguessed = state.songs.length - mineIds.length - data.guessed;
+        var todo = [];
+        if (left) todo.push('You still have ' + plural(left, 'point') + ' left.');
+        if (unguessed > 0) todo.push('You have not guessed who picked ' + plural(unguessed, 'song') + '.');
+        setMsg(msg, 'Your votes are saved. ' + (todo.length ? todo.join(' ') + ' You can change your votes and save again.' : 'Thanks for voting!'), 'ok');
       });
     };
   }
@@ -777,6 +827,15 @@
           '<span class="pts"><b>' + p.points + '</b></span></li>';
       }).join('') + '</ol></div>';
     }
+    var guessing = r.guessing || [];
+    if (guessing.length) {
+      html += '<div class="card"><h2>Best guessers</h2><p class="muted small">How many of the other players\' songs each person matched to the right player.</p>' +
+        '<ol class="totals">' + guessing.map(function (g) {
+          return '<li><span class="rank r' + g.rank + '">' + g.rank + '</span><div><b>' + h(g.name) + '</b><div class="small muted">' +
+            'guessed ' + g.made + ' of ' + plural(g.possible, 'song') + '</div></div>' +
+            '<span class="pts"><b>' + g.right + '</b> <span>right</span></span></li>';
+        }).join('') + '</ol></div>';
+    }
     html += '<div class="card"><div class="row" style="justify-content:space-between"><h2>Song rankings</h2>' +
       '<button class="ghost" id="csv">Download CSV</button></div>' +
       '<p class="muted small">' + plural(r.voters.length, 'player') + ' voted, and ' + plural(r.checkers, 'player') +
@@ -793,6 +852,14 @@
         '</span>, which ' + s.known + ' of ' + of + ' players already knew.</div>'
       : '<div class="muted">Known by ' + s.known + ' of ' + of + ' players' +
         (s.knownBy && s.knownBy.length ? ' (' + s.knownBy.map(h).join(', ') + ')' : '') + '.</div>';
+    if (s.guessers) {
+      var line = s.guessedRight + ' of ' + plural(s.guessers, 'player') + ' guessed that ' + h(s.submitter) + ' picked it' +
+        (s.guessedRight ? ' (' + s.guessedRightBy.map(h).join(', ') + ')' : '') + '.';
+      if (s.topGuess && !s.topGuess.right && s.topGuess.count > s.guessedRight) {
+        line += ' The most common guess was ' + h(s.topGuess.name) + ' (' + s.topGuess.count + ').';
+      }
+      body += '<div class="muted">' + line + '</div>';
+    }
     if (s.selfPointsDropped) {
       body += '<div class="muted tiny">' + plural(s.selfPointsDropped, 'point') + ' that the submitter gave to their own song did not count.</div>';
     }
@@ -807,12 +874,16 @@
     players.forEach(function (p) { totals[p.name] = p; });
     var cols = ['rank', 'points', 'voters', 'song_number', 'title', 'artist', 'youtube_url', 'submitter',
       'submitter_total', 'submitter_rank', 'swapped', 'original_title', 'original_artist', 'original_url',
-      'known_by_count', 'familiarity_checkers', 'known_by', 'self_points_dropped'];
+      'known_by_count', 'familiarity_checkers', 'known_by', 'self_points_dropped',
+      'guessers', 'guessed_right', 'guessed_right_by', 'most_common_guess', 'all_guesses'];
     var rows = songs.map(function (s) {
       var t = totals[s.submitter] || {};
       return [s.rank, s.points, s.voters, s.n, s.title, s.artist, s.url, s.submitter, t.points, t.rank,
         s.swapped ? 'yes' : 'no', s.orig.title, s.orig.artist, s.orig.url, s.known, state.results.checkers,
-        (s.knownBy || []).join('; '), s.selfPointsDropped];
+        (s.knownBy || []).join('; '), s.selfPointsDropped,
+        s.guessers || 0, s.guessedRight || 0, (s.guessedRightBy || []).join('; '),
+        s.topGuess ? s.topGuess.name + ' (' + s.topGuess.count + ')' : '',
+        (s.guesses || []).map(function (g) { return g.by + ': ' + g.guess; }).join('; ')];
     });
     var csv = [cols].concat(rows).map(function (r) {
       return r.map(function (v) {

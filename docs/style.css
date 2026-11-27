@@ -277,6 +277,18 @@ button:disabled { opacity: .5; cursor: default; }
 .stepper.on output { color: var(--pine); }
 
 .vote-tools { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.guess { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
+.guess select {
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 6px 10px;
+  max-width: 200px;
+}
+.guess select.on { border-color: var(--berry); color: var(--berry); font-weight: 600; }
+.guess select:focus { outline: 2px solid var(--pine); outline-offset: 1px; }
 
 .dock {
   position: sticky;

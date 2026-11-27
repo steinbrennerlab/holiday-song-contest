@@ -190,8 +190,15 @@ test('full contest: familiarity, swap, vote, reveal', () => {
   assert.match(b.post({ action: 'vote', name: 'Adam', points: {} }).error, /at least one/);
   assert.match(b.post({ action: 'vote', name: 'adam', points: { [A[2]]: 3 } }).error, /own songs/);
 
-  ok(b.post({ action: 'vote', name: 'Adam', points: { [C[0]]: 5, [D[0]]: 5 } }));
-  ok(b.post({ action: 'vote', name: 'Beth Ann', points: { [A[0]]: 5, [A[1]]: 2 } }));
+  assert.match(b.post({ action: 'vote', name: 'Adam', points: { [B[0]]: 1 }, guesses: { [B[0]]: 'Zed' } }).error,
+    /"Zed" is not one of the players/);
+
+  // Guesses: own songs and the voter's own name are dropped; names match however they are typed.
+  const g = ok(b.post({ action: 'vote', name: 'Adam', points: { [C[0]]: 5, [D[0]]: 5 },
+    guesses: { [B[0]]: 'beth  ann', [C[0]]: 'Dmitri', [A[1]]: 'Cara', [D[0]]: 'Adam', [D[1]]: '' } }));
+  assert.equal(g.guessed, 2);
+  ok(b.post({ action: 'vote', name: 'Beth Ann', points: { [A[0]]: 5, [A[1]]: 2 },
+    guesses: { [A[1]]: 'Adam', [C[1]]: 'Cara', [C[0]]: 'Dmitri' } }));
   ok(b.post({ action: 'vote', name: 'Cara', points: { [A[0]]: 5, [D[0]]: 5 } }));
   ok(b.post({ action: 'vote', name: 'Dmitri', points: { [A[0]]: 1 } }));
   ok(b.post({ action: 'vote', name: 'dmitri', points: { [A[0]]: 4, [C[2]]: 2 } })); // replaces
@@ -220,6 +227,18 @@ test('full contest: familiarity, swap, vote, reveal', () => {
     [['Adam', 16, 1], ['Dmitri', 10, 2], ['Cara', 7, 3], ['Beth Ann', 0, 4]]);
   assert.equal(r.players[0].songs.length, 3);
   assert.deepEqual(r.voters, ['Adam', 'Beth Ann', 'Cara', 'Dmitri']);
+
+  // Guessing: Adam got Beth Ann's song right and Cara's wrong; Beth Ann got two of three right.
+  assert.deepEqual(r.guessing.map((x) => [x.name, x.right, x.made, x.possible, x.rank]),
+    [['Beth Ann', 2, 3, 8, 1], ['Adam', 1, 2, 8, 2]]);
+  assert.equal(byId[B[0]].guessedRight, 1);
+  assert.deepEqual(byId[B[0]].guessedRightBy, ['Adam']);
+  assert.equal(byId[C[0]].guessers, 2);
+  assert.equal(byId[C[0]].guessedRight, 0);
+  assert.deepEqual(byId[C[0]].topGuess, { name: 'Dmitri', count: 2, right: false });
+  assert.equal(byId[A[1]].guessers, 1, "Adam's guess on his own song is dropped");
+  assert.equal(byId[D[0]].guessers, 0);
+  assert.equal(byId[B[1]].topGuess, null);
 });
 
 test('ties share a rank', () => {

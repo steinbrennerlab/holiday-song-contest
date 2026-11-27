@@ -94,9 +94,23 @@ function loadDemo() {
     Dev: [[['Ben', 2], 5], [['Cleo', 1], 5]],
     Elle: [[['Finn', 1], 5], [['Ben', 2], 3], [['Ana', 0], 2]],
   };
+  // Guesses of who picked each song: about two of every three are right, and Elle skips some.
+  const names = Object.keys(DEMO);
+  const guessesOf = (who, vi) => {
+    const out = {};
+    names.forEach((owner, oi) => {
+      if (owner === who) return;
+      ids[owner].forEach((id, si) => {
+        if (who === 'Elle' && si === 2) return;
+        const guess = names[(oi + ((vi + si) % 3 === 0 ? 1 : 0)) % names.length];
+        if (guess !== who) out[id] = guess;
+      });
+    });
+    return out;
+  };
   for (const [who, spec] of Object.entries(votes)) {
     const points = Object.fromEntries(spec.map(([[n, i], p]) => [ids[n][i], p]));
-    must(b.post({ action: 'vote', name: who, points }), `vote ${who}`);
+    must(b.post({ action: 'vote', name: who, points, guesses: guessesOf(who, names.indexOf(who)) }), `vote ${who}`);
   }
   b.setSetting('phase', 1);
   return Object.keys(DEMO);

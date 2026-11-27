@@ -4,9 +4,9 @@
 
 This is a small website for a song contest among family and friends. Each player submits three
 holiday songs. Then everyone says which songs they already know, players can swap a song that
-too many people knew, everyone listens and gives out points, and the reveal shows who picked
-which song. The site has no notes or comments, because the group talks about the songs together
-at the live reveal.
+too many people knew, everyone listens, gives out points and guesses who picked each song, and
+the reveal shows who picked which song. The site has no notes or comments, because the group
+talks about the songs together at the live reveal.
 
 - **Website:** a static site on GitHub Pages, in the `docs/` folder (plain HTML, CSS and
   JavaScript, with no build step).
@@ -27,8 +27,8 @@ at the live reveal.
 | 1 | Submit | A form with three song slots, and the names of the players who have submitted | Enter their name and the title and artist of each song, and check the YouTube video that the site found. They can send fewer songs and add the rest later |
 | 2 | Songs we know | The songs in a shuffled order (with no names), a link to play them all, and the list of players | Enter their name and tick every song that they already know |
 | 3 | Swap | How many players knew each song | If they want to, swap any of their songs for a different one |
-| 4 | Listen & vote | The final list of songs, including any swaps, and a link to play them all | Enter their name and give out points (20 in total, and at most 5 to one song) |
-| 5 | Reveal | The winner, each player's total points, and every song's points, submitter and familiarity | Download the results as a CSV file |
+| 4 | Listen & vote | The final list of songs, including any swaps, and a link to play them all | Enter their name, give out points (20 in total, and at most 5 to one song), and guess who picked each song. The guesses are optional |
+| 5 | Reveal | The winner, each player's total points, the best guessers, and every song's points, submitter, familiarity and correct guesses | Download the results as a CSV file |
 
 In phases 2 and 4, only players who submitted songs can take part. A name that has no songs
 gets an error message.
@@ -140,8 +140,8 @@ page open, the page checks for a new phase when they come back to the tab.
    optional. A player enters their name at the top of the page, and the page highlights their
    songs in the list, with a swap button on each one (and a way to go back to the original
    song). When the swaps are done, run `tools/playlists.py` again.
-4. **Phase 4.** Set `phase` to `4`. Players give out their points. If a player votes again, the
-   new votes replace the old ones.
+4. **Phase 4.** Set `phase` to `4`. Players give out their points, and they can guess who picked
+   each song. If a player votes again, the new votes and guesses replace the old ones.
 5. **Phase 5.** Set `phase` to `5`. Everyone sees the results. Use **Download CSV** on the page
    to keep a copy.
 

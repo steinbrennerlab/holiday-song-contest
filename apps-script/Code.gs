@@ -740,34 +740,65 @@ function vote_(body) {
   if (total > budget) fail_('That is ' + total + ' points; you only have ' + budget + '.');
   if (total === 0) fail_('Give at least one song some points.');
 
+  // Guesses of who picked each song are optional. They are stored as name keys, so a guess
+  // matches the submitter however the name was typed. Guesses on a player's own songs, and
+  // guesses of the player's own name, are dropped, because the player already knows the answer.
   var key = nameKey_(name);
+  var playerKeys = {};
+  players_(songs).forEach(function (p) { playerKeys[p.key] = true; });
+  var guesses = {};
+  var guessed = body.guesses && typeof body.guesses === 'object' ? body.guesses : {};
+  Object.keys(guessed).forEach(function (id) {
+    var g = String(guessed[id] || '').trim();
+    if (!ids[id] || !g || own[id]) return;
+    var k = nameKey_(g);
+    if (!playerKeys[k]) fail_('"' + g + '" is not one of the players.');
+    if (k !== key) guesses[id] = k;
+  });
+
   var replaced = upsert_('Votes', key, {
     updated: new Date().toISOString(), name: encode_(name), name_key: key,
-    ballot: encode_(JSON.stringify({ points: points }))
+    ballot: encode_(JSON.stringify({ points: points, guesses: guesses }))
   });
-  return { ok: true, replaced: replaced, total: total };
+  return { ok: true, replaced: replaced, total: total, guessed: Object.keys(guesses).length };
 }
 
 // ---------------------------------------------------------------------------------------------
 // Reveal
 
-/** Ranked songs and player totals. Points a voter gave their own song (after a rename) don't count. */
+/**
+ * Ranked songs, player totals and the guessing scores. Points a voter gave their own song (after a
+ * rename) don't count, and neither do guesses on their own songs.
+ */
 function tally_(songs, players) {
   var checks = readTab_('Checks');
   var fam = familiarity_(songs, checks);
+  var nameOf = {};
+  players.forEach(function (p) { nameOf[p.key] = p.name; });
   var ballots = readTab_('Votes').map(function (v) {
     var b = parseJson_(decode_(v.ballot), { points: {} });
-    return { name: decode_(v.name), key: v.name_key, points: b.points || {} };
+    return { name: decode_(v.name), key: v.name_key, points: b.points || {}, guesses: b.guesses || {} };
   });
 
   var rows = songs.map(function (s) {
     var pts = 0, voters = 0, dropped = 0;
+    var guesses = [], rightBy = [], counts = {};
     ballots.forEach(function (b) {
       var p = Number(b.points[s.id] || 0);
       if (p > 0) {
         if (b.key === s.name_key) dropped += p;
         else { pts += p; voters++; }
       }
+      var g = b.guesses[s.id];
+      if (g && nameOf[g] && b.key !== s.name_key) {
+        guesses.push({ by: b.name, guess: nameOf[g] });
+        counts[g] = (counts[g] || 0) + 1;
+        if (g === s.name_key) rightBy.push(b.name);
+      }
+    });
+    var top = null;
+    Object.keys(counts).forEach(function (k) {
+      if (!top || counts[k] > top.count) top = { name: nameOf[k], count: counts[k], right: k === s.name_key };
     });
     return {
       id: s.id, n: s.n, key: s.name_key,
@@ -776,8 +807,26 @@ function tally_(songs, players) {
       orig: { title: s.orig_title, artist: s.orig_artist, url: s.orig_url, video: s.orig_video },
       submitter: decode_(s.name),
       points: pts, voters: voters, selfPointsDropped: dropped,
-      known: fam[s.id].count, knownBy: fam[s.id].names
+      known: fam[s.id].count, knownBy: fam[s.id].names,
+      guessers: guesses.length, guessedRight: rightBy.length, guessedRightBy: rightBy.sort(),
+      topGuess: top, guesses: guesses
     };
+  });
+
+  // Each voter's guessing score: how many of the other players' songs they matched to the right person.
+  var guessing = ballots.map(function (b) {
+    var made = 0, right = 0, possible = 0;
+    songs.forEach(function (s) {
+      if (s.name_key === b.key) return;
+      possible++;
+      var g = b.guesses[s.id];
+      if (g && nameOf[g]) { made++; if (g === s.name_key) right++; }
+    });
+    return { name: b.name, right: right, made: made, possible: possible };
+  }).filter(function (g) { return g.made > 0; });
+  guessing.sort(function (a, b) { return b.right - a.right || (a.name < b.name ? -1 : 1); });
+  guessing.forEach(function (g) {
+    g.rank = 1 + guessing.filter(function (o) { return o.right > g.right; }).length;
   });
   rows.sort(function (a, b) { return b.points - a.points || b.voters - a.voters || a.n - b.n; });
   rows.forEach(function (r) {
@@ -801,6 +850,7 @@ function tally_(songs, players) {
   return {
     songs: rows,
     players: totals,
+    guessing: guessing,
     voters: ballots.map(function (b) { return b.name; }).sort(),
     checkers: checks.length
   };
