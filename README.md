@@ -1,5 +1,7 @@
 # Holiday Song Contest
 
+**The live site: https://steinbrennerlab.org/holiday-song-contest/**
+
 This is a small website for a song contest among family and friends. Each player submits three
 holiday songs. Then everyone says which songs they already know, players can swap a song that
 too many people knew, everyone listens and gives out points, and the reveal shows who picked
