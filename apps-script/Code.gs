@@ -1,5 +1,5 @@
 /**
- * Holiday Song Contest: the backend, which runs as a Google Apps Script web app.
+ * 2026 Song Contest: the backend, which runs as a Google Apps Script web app.
  *
  * To set it up, paste this file into a Google Sheet under Extensions > Apps Script, turn on the
  * YouTube Data API service, and choose Deploy > New deployment > Web app (Execute as: Me, Who has
@@ -38,7 +38,7 @@ var TABS = {
 function defaultSettings_() {
   return [
     ['phase', 1, 'The current phase: 1 = submit, 2 = songs we know, 3 = swap, 4 = vote, 5 = reveal.'],
-    ['contest_title', 'Holiday Song Contest', 'Shown at the top of the site and used as the playlist name.'],
+    ['contest_title', '2026 Song Contest', 'Shown at the top of the site and used as the playlist name.'],
     ['notice', '', 'Optional line under the title, e.g. "Submissions close Sunday Dec 14".'],
     ['songs_per_person', 3, 'How many songs each player submits.'],
     ['points_budget', 25, 'How many points each voter can give out.'],
@@ -469,7 +469,7 @@ function publicState_() {
     ok: true,
     phase: phase,
     phaseName: PHASES[phase - 1],
-    title: String(settings.contest_title || 'Holiday Song Contest'),
+    title: String(settings.contest_title || '2026 Song Contest'),
     notice: String(settings.notice || ''),
     perPerson: perPerson_(settings),
     budget: intSetting_(settings, 'points_budget', 25, 1, 1000),

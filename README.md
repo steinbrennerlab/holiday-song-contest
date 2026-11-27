@@ -1,9 +1,9 @@
-# Holiday Song Contest
+# 2026 Song Contest
 
 **The live site: https://steinbrennerlab.org/holiday-song-contest/**
 
 This is a small website for a song contest among family and friends. Each player submits three
-holiday songs. Then everyone says which songs they already know, players can swap a song that
+songs, which can be any songs at all, not only holiday songs. Then everyone says which songs they already know, players can swap a song that
 too many people knew, everyone listens, gives out points and guesses who picked each song, and
 the reveal shows who picked which song. The site has no notes or comments, because the group
 talks about the songs together at the live reveal.
@@ -55,7 +55,7 @@ The host also plays, so the site tries to keep the host from finding out by acci
 
 ### 1. Make the Sheet and the backend
 
-1. Create a new Google Sheet, for example *Holiday Song Contest*.
+1. Create a new Google Sheet, for example *2026 Song Contest*.
 2. Choose **Extensions → Apps Script**. Delete the starter code, paste in all of
    `apps-script/Code.gs`, and save.
 3. Turn on YouTube search. In the left sidebar of the Apps Script editor, click **+** next to
@@ -114,7 +114,7 @@ The `Settings` tab in the Sheet has these settings:
 | Setting | Default | What it does |
 |---|---|---|
 | `phase` | `1` | The current phase: a number from 1 to 5, or `submit`, `familiarity`, `swap`, `vote` or `reveal` |
-| `contest_title` | Holiday Song Contest | The title at the top of the page, which is also the name of the playlists |
+| `contest_title` | 2026 Song Contest | The title at the top of the page, which is also the name of the playlists |
 | `notice` | (blank) | An optional line under the title, for example "Submissions close Sunday Dec 14" |
 | `songs_per_person` | 3 | How many songs each player submits (from 1 to 10) |
 | `points_budget` | 25 | How many points each voter can give out |

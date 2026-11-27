@@ -58,7 +58,7 @@ let backend;
 function reset() {
   backend = loadBackend(undefined, { search });
   backend.get(); // creates the tabs, as the first real request would
-  backend.setSetting('contest_title', 'Holiday Song Contest (local preview)');
+  backend.setSetting('contest_title', '2026 Song Contest (local preview)');
 }
 
 // Real, embeddable holiday songs (ids checked against YouTube) so thumbnails and play-all work.

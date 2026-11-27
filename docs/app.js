@@ -1,4 +1,4 @@
-/* Holiday Song Contest: all of the front end.
+/* 2026 Song Contest: all of the front end.
  *
  * The backend (apps-script/Code.gs) decides the phase and the song order, and this page shows
  * what the backend sends. The backend does not send the names of who picked which song until
@@ -427,9 +427,7 @@
     var html = '<form class="entry-form" novalidate' + (opts.entry ? '' : ' data-new') + '><label class="field"><span>Your nickname</span>' +
       '<input type="text" name="player" maxlength="40" autocomplete="nickname" value="' +
       h(opts.entry ? opts.entry.name : store.get('name', '')) + '">' +
-      '<small>Choose a nickname that nobody else in the family uses. For example, if there are two Davids, one of you ' +
-      'could be "David S" or "Uncle Dave". Your nickname stays hidden until the reveal. Use the same one in every round, ' +
-      'because the site uses it to find your songs.</small><span class="msg name-msg"></span></label>';
+      '<small>Choose a nickname that nobody else in the family uses.</small><span class="msg name-msg"></span></label>';
     for (var i = 0; i < per; i++) html += slotBlock(i, bySlot[i + 1], per);
     return html + '<div class="row"><button class="primary" type="submit">' + h(opts.button) + '</button></div><p class="msg"></p></form>';
   }
@@ -467,6 +465,7 @@
     var what = per > 1 ? per + ' songs' : 'song';
     var html = '<div class="card" id="submit-card"><h2>Pick ' + (per > 1 ? per + ' songs' : 'a song') +
       ' to share with the Westwood/Steinbrenner family!</h2><ul class="rules">' +
+      '<li><b>Any song is welcome. It doesn\'t have to be a holiday song.</b></li>' +
       '<li>Type the title and artist' + (per > 1 ? ' of each one' : '') + '. The site finds the song on YouTube for you to check.</li>' +
       '</ul><h3 class="rules-head">How the contest works</h3><ol class="rules">' +
       '<li><b>Submit:</b> everyone picks ' + (per > 1 ? per + ' songs' : 'a song') + '.</li>' +
