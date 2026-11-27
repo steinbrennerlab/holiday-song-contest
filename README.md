@@ -215,8 +215,14 @@ and uses the answer as the password to open them.
   way of writing the date works, such as `Jan 5 2020` or `1/5/2020`.
 - To show the same person under one name in every year, add the name to `ALIASES` in the
   script.
+- `tools/past_playlists.py` makes a Spotify playlist for each year, with the songs in ranked
+  order. It takes the tracks from that year's original playlist in the host's account. The
+  playlists aren't shown on the host's profile, but anyone with the link can open them. Their
+  ids are saved in `tools/past_playlists.local.json` (not in git), and `build_past.py` puts the
+  links inside the encrypted data, so only people who answer the question see them.
 
 ```bash
+micromamba run -n myenv python tools/past_playlists.py   # only when the songs change
 micromamba run -n myenv python tools/build_past.py
 ```
 
@@ -260,6 +266,7 @@ To control the preview, open these addresses in the browser:
 | `docs/config.js` | The web app URL |
 | `docs/past.html`, `docs/past.js`, `docs/past.data.json` | The "Previous years" page and its encrypted data |
 | `tools/build_past.py` | Makes `docs/past.data.json` from the old results files |
+| `tools/past_playlists.py` | Makes the ranked Spotify playlists for the earlier years |
 | `tools/playlists.py` | Makes the Spotify and YouTube Music playlists |
 | `tools/dev-server.js`, `tools/fake-gas.js`, `tools/yt_search.py` | The local preview, the fake Apps Script services, and the YouTube search for the preview |
 | `tests/backend.test.js` | The backend tests |

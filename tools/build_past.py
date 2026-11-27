@@ -304,12 +304,19 @@ def main():
     if not years:
         sys.exit("No source files found.")
     years.sort(key=lambda y: -y["year"])
+    # The ranked Spotify playlists from tools/past_playlists.py, if it has been run.
+    playlists = ROOT / "tools" / "past_playlists.local.json"
+    saved = json.loads(playlists.read_text(encoding="utf-8")) if playlists.exists() else {}
+    for y in years:
+        if saved.get(str(y["year"])):
+            y["spotifyUrl"] = "https://open.spotify.com/playlist/" + saved[str(y["year"])]
     OUT.write_text(json.dumps(encrypt({"years": years}, password)) + "\n", encoding="utf-8")
     for y in years:
         top = y["players"][0]
         names = sorted(p["name"] for p in y["players"])
         print(f'{y["year"]}: {len(y["songs"])} songs; top song "{y["songs"][0]["title"]}"; '
-              f'top player {top["name"]} ({top["points"]}); players: {", ".join(names)}')
+              f'top player {top["name"]} ({top["points"]}); players: {", ".join(names)}; '
+              f'playlist: {y.get("spotifyUrl", "none")}')
     print(f"Wrote {OUT.relative_to(ROOT)} (encrypted)")
 
 

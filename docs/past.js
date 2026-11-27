@@ -43,7 +43,10 @@
         }).join('') + '</ol></div>';
     }
 
-    html += '<div class="card"><h2>Song rankings</h2><div style="margin-top:8px">' + y.songs.map(function (s) {
+    var listen = /^https:\/\/open\.spotify\.com\//.test(y.spotifyUrl || '')
+      ? '<div class="listen"><a class="btn sp" target="_blank" rel="noopener" href="' + h(y.spotifyUrl) + '">Spotify playlist, in ranked order</a></div>'
+      : '';
+    html += '<div class="card"><h2>Song rankings</h2>' + listen + '<div style="margin-top:8px">' + y.songs.map(function (s) {
       var body = '';
       if (s.guessers !== undefined) {
         body = '<div class="body muted">' + s.guessedRight + ' of ' + plural(s.guessers, 'player') + ' guessed that ' + h(s.submitter) +
