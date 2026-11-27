@@ -100,8 +100,9 @@ gh repo create steinbrennerlab/holiday-song-contest --public --source . --push
 
 Then, on GitHub, open **Settings → Pages → Build and deployment**. Choose *Deploy from a
 branch*, choose the branch `main` and the folder **`/docs`**, and click Save. After a minute or
-two, the site is at `https://steinbrennerlab.github.io/holiday-song-contest/`. Share that link
-with the players.
+two, the site is at **https://steinbrennerlab.org/holiday-song-contest/**. (The steinbrennerlab
+organization has its own domain, so GitHub publishes there, and the github.io address redirects
+to it.) Share that link with the players.
 
 The web app URL is then visible in the public repository. That is fine, because the URL only
 allows the same actions that the site allows.
