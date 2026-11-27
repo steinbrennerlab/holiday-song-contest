@@ -21,6 +21,27 @@
     </div>
   </header>
 
+  <section class="wrap intro-wrap" aria-label="Contest explainer video">
+    <button type="button" class="intro-teaser" id="intro-open">
+      <span class="intro-thumb" style="background-image:url(intro-poster.jpg)" aria-hidden="true"></span>
+      <span class="intro-copy">
+        <b>Watch Santa explain the contest</b>
+        <span>25-second video · how the 5 rounds work</span>
+      </span>
+      <span class="intro-cta" aria-hidden="true">Play</span>
+    </button>
+    <div class="card intro-player" id="intro-player" hidden>
+      <video id="intro-video" controls playsinline preload="none" poster="intro-poster.jpg">
+        <source src="intro.mp4" type="video/mp4">
+        Your browser does not support HTML5 video. <a href="intro.mp4">Download the video</a>.
+      </video>
+      <div class="row intro-foot">
+        <span class="muted small">Santa's 25-second intro to the Holiday Song Contest</span>
+        <button type="button" class="linkish small" id="intro-close">Hide video</button>
+      </div>
+    </div>
+  </section>
+
   <main id="app" class="wrap" aria-live="polite">
     <div class="card loading">Loading the contest…</div>
   </main>

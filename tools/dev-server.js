@@ -22,7 +22,17 @@ const { loadBackend, fakeSearch } = require('./fake-gas');
 
 const PORT = Number(process.env.PORT || 8787);
 const DOCS = path.join(__dirname, '..', 'docs');
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml' };
+const TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml; charset=utf-8',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.mp4': 'video/mp4',
+};
 const MYENV_PYTHON = path.join(process.env.USERPROFILE || '', 'micromamba', 'envs', 'myenv', 'python.exe');
 const PYTHON = process.env.PYTHON || (fs.existsSync(MYENV_PYTHON) ? MYENV_PYTHON : 'python');
 const SEARCH_SCRIPT = path.join(__dirname, 'yt_search.py');
@@ -157,7 +167,29 @@ const server = http.createServer((req, res) => {
   if (!file.startsWith(DOCS)) return send(res, 403, 'no', 'text/plain');
   fs.readFile(file, (err, data) => {
     if (err) return send(res, 404, 'not found', 'text/plain');
-    send(res, 200, data, (TYPES[path.extname(file)] || 'application/octet-stream') + '; charset=utf-8');
+    const type = TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream';
+    if (req.headers.range) {
+      const m = req.headers.range.match(/bytes=(\d+)-(\d*)/);
+      if (m) {
+        const start = Number(m[1]);
+        const end = m[2] ? Math.min(Number(m[2]), data.length - 1) : data.length - 1;
+        res.writeHead(206, {
+          'Content-Type': type,
+          'Content-Range': `bytes ${start}-${end}/${data.length}`,
+          'Accept-Ranges': 'bytes',
+          'Content-Length': end - start + 1,
+          'Access-Control-Allow-Origin': '*',
+        });
+        return res.end(data.subarray(start, end + 1));
+      }
+    }
+    res.writeHead(200, {
+      'Content-Type': type,
+      'Content-Length': data.length,
+      'Accept-Ranges': 'bytes',
+      'Access-Control-Allow-Origin': '*',
+    });
+    res.end(data);
   });
 });
 

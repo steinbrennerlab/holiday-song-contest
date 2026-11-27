@@ -916,5 +916,26 @@
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
 
+  // ---- Explainer video toggle -------------------------------------------------------------
+  (function wireIntroVideo() {
+    var openBtn = $('#intro-open');
+    var player = $('#intro-player');
+    var video = $('#intro-video');
+    var closeBtn = $('#intro-close');
+    if (!openBtn || !player || !video) return;
+    openBtn.onclick = function () {
+      openBtn.hidden = true;
+      player.hidden = false;
+      video.play().catch(function () { /* user can press native play */ });
+    };
+    if (closeBtn) {
+      closeBtn.onclick = function () {
+        video.pause();
+        player.hidden = true;
+        openBtn.hidden = false;
+      };
+    }
+  })();
+
   load();
 })();
