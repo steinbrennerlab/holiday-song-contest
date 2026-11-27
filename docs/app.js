@@ -450,10 +450,11 @@
   function viewSubmit() {
     var per = state.perPerson;
     var what = per > 1 ? per + ' songs' : 'song';
-    var html = '<div class="card" id="submit-card"><h2>Submit your ' + what + '</h2><p>Pick ' +
-      (per > 1 ? per + ' holiday songs' : 'a holiday song') + ' that you think the others will love but might not know. ' +
-      'Type the title and artist' + (per > 1 ? ' of each one' : '') + ', and the site will find the song on YouTube for you to check.' +
-      (per > 1 ? ' You can send fewer songs now and add the rest later.' : '') + '</p>' +
+    var html = '<div class="card" id="submit-card"><h2>Pick ' + (per > 1 ? per + ' songs' : 'a song') +
+      ' to share with the Westwood/Steinbrenner family!</h2><ul class="rules">' +
+      '<li>Choose holiday songs that you think the others will love but might not know.</li>' +
+      '<li>Type the title and artist' + (per > 1 ? ' of each one' : '') + '. The site finds the song on YouTube for you to check.</li>' +
+      (per > 1 ? '<li>You can send fewer songs now and add the rest later.</li>' : '') + '</ul>' +
       entryForm({ button: 'Submit my ' + what }) + '</div>';
     html += '<div class="card"><details class="more" id="change"><summary>Already submitted? Change your ' + what + '</summary>' +
       '<div class="row"><input type="text" id="find-name" class="grow" placeholder="Your name" autocomplete="name" style="max-width:260px" value="' +

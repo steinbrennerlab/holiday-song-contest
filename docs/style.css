@@ -371,6 +371,10 @@ details.more[open] > summary { margin-bottom: 12px; }
 .result .body { margin: 10px 0 0 64px; font-size: 14px; }
 @media (max-width: 520px) { .result .body { margin-left: 0; } }
 
+.rules { margin: 8px 0 16px; padding-left: 1.2em; }
+.rules li { margin: 4px 0; }
+.rules li::marker { color: var(--berry); }
+
 .quote { border-left: 3px solid var(--gold); padding: 2px 0 2px 10px; margin: 8px 0; font-style: italic; }
 .comments { list-style: none; padding: 0; margin: 8px 0 0; }
 .comments li { background: var(--surface-2); border-radius: 10px; padding: 8px 12px; margin-top: 6px; }
