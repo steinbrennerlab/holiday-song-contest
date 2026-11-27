@@ -34,7 +34,7 @@ KOKORO_URLS = [
 
 BEATS = [
     ("01_intro", "Ho, ho, ho! Welcome to the Westwood Steinbrenner Song Contest! Any song is welcome, and here's how our five rounds work."),
-    ("02_submit", "First, pick two songs under a secret nickname. You'll have about two weeks to choose your songs and submit them."),
+    ("02_submit", "First, pick two songs and enter a nickname everyone will recognize. Your picks stay hidden until the reveal, and you'll have about two weeks to submit."),
     ("03_known", "Next, everyone checks off any songs on the shuffled list that they already know."),
     ("04_swap", "If too many people already know one of your songs, you can swap it out for a deeper cut."),
     ("05_vote", "Adam will let you know when it's time to vote. Then you'll have about two weeks to listen to the playlist, hand out twenty-five points, and guess who picked each song."),
@@ -702,15 +702,15 @@ def render_scene_submit(img: Image.Image, lt: float, dur: float, amp: float, t: 
         d.rounded_rectangle([x0 + 18, y0 + 108, x0 + 244, y0 + 118], radius=5, fill=accent + (90,))
         d.rounded_rectangle([x0 + 18, y0 + 126, x0 + 178, y0 + 134], radius=4, fill=accent + (55,))
 
-    # Secret nickname badge pops in
+    # Nickname badge pops in
     t_nick = ease_out_back((lt - 1.55) / 0.50, s=1.2)
     if t_nick > 0.01:
         ny = int(400 + cy_off + (1 - min(t_nick, 1.0)) * 18)
         d.rounded_rectangle([80, ny, 703, ny + 68], radius=14, fill=GOLD_SOFT + (255,), outline=GOLD + (200,), width=2)
         lock = assets["lock_gold"]
         img.paste(lock, (98, ny + 14), lock)
-        d.text((152, ny + 12), "Use a secret nickname", font=get_font("bold", 20), fill=INK + (255,))
-        d.text((152, ny + 38), "Nobody can see who picked what until the live reveal!", font=get_font("regular", 16), fill=MUTED + (255,))
+        d.text((152, ny + 12), "Use a nickname everyone recognizes", font=get_font("bold", 20), fill=INK + (255,))
+        d.text((152, ny + 38), "Your picks stay hidden until the reveal — so everyone can guess!", font=get_font("regular", 16), fill=MUTED + (255,))
 
     paste_santa(img, assets["santa_sm"], 848, 300, amp, t, dark_bg=False)
 
