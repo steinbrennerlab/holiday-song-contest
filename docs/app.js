@@ -452,9 +452,15 @@
     var what = per > 1 ? per + ' songs' : 'song';
     var html = '<div class="card" id="submit-card"><h2>Pick ' + (per > 1 ? per + ' songs' : 'a song') +
       ' to share with the Westwood/Steinbrenner family!</h2><ul class="rules">' +
-      '<li>Choose holiday songs that you think the others will love but might not know.</li>' +
       '<li>Type the title and artist' + (per > 1 ? ' of each one' : '') + '. The site finds the song on YouTube for you to check.</li>' +
-      (per > 1 ? '<li>You can send fewer songs now and add the rest later.</li>' : '') + '</ul>' +
+      '</ul><h3 class="rules-head">How the contest works</h3><ol class="rules">' +
+      '<li><b>Submit:</b> everyone picks ' + (per > 1 ? per + ' songs' : 'a song') + '.</li>' +
+      '<li><b>Songs we know:</b> everyone ticks the songs that they already know.</li>' +
+      '<li><b>Swap:</b> if many people already know one of your songs, you can swap it for another song. This is optional.</li>' +
+      '<li><b>Listen &amp; vote:</b> everyone listens to the playlist and gives out ' + state.budget + ' points, up to ' +
+      state.maxPerSong + ' for each song.</li>' +
+      '<li><b>Reveal:</b> we find out who picked each song and who got the most points.</li>' +
+      '</ol><p class="muted small">Nobody can see who picked a song until the reveal.</p>' +
       entryForm({ button: 'Submit my ' + what }) + '</div>';
     html += '<div class="card"><details class="more" id="change"><summary>Already submitted? Change your ' + what + '</summary>' +
       '<div class="row"><input type="text" id="find-name" class="grow" placeholder="Your name" autocomplete="name" style="max-width:260px" value="' +
