@@ -27,7 +27,7 @@ talks about the songs together at the live reveal.
 | 1 | Submit | A form with three song slots, and the names of the players who have submitted | Enter a nickname that nobody else uses, and the title and artist of each song, and check the YouTube video that the site found. They can send fewer songs and add the rest later |
 | 2 | Songs we know | The songs in a shuffled order (with no names), a link to play them all, and the list of players | Enter their name and tick every song that they already know |
 | 3 | Swap | How many players knew each song | If they want to, swap any of their songs for a different one |
-| 4 | Listen & vote | The final list of songs, including any swaps, and a link to play them all | Enter their name, give out points (20 in total, and at most 5 to one song), and guess who picked each song. The guesses are optional |
+| 4 | Listen & vote | The final list of songs, including any swaps, and a link to play them all | Enter their name, give out points (25 in total, and at most 5 to one song), and guess who picked each song. The guesses are optional |
 | 5 | Reveal | The winner, each player's total points, the best guessers, and every song's points, submitter, familiarity and correct guesses | Download the results as a CSV file |
 
 In phases 2 and 4, only players who submitted songs can take part. A name that has no songs
@@ -117,7 +117,7 @@ The `Settings` tab in the Sheet has these settings:
 | `contest_title` | Holiday Song Contest | The title at the top of the page, which is also the name of the playlists |
 | `notice` | (blank) | An optional line under the title, for example "Submissions close Sunday Dec 14" |
 | `songs_per_person` | 3 | How many songs each player submits (from 1 to 10) |
-| `points_budget` | 20 | How many points each voter can give out |
+| `points_budget` | 25 | How many points each voter can give out |
 | `max_per_song` | 5 | The most points that one voter can give to one song |
 | `spotify_url` | (blank) | The link to the Spotify playlist (see "Spotify and YouTube Music playlists" below) |
 | `youtube_playlist_url` | (blank) | The link to the YouTube Music playlist |

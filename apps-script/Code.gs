@@ -41,7 +41,7 @@ function defaultSettings_() {
     ['contest_title', 'Holiday Song Contest', 'Shown at the top of the site and used as the playlist name.'],
     ['notice', '', 'Optional line under the title, e.g. "Submissions close Sunday Dec 14".'],
     ['songs_per_person', 3, 'How many songs each player submits.'],
-    ['points_budget', 20, 'How many points each voter can give out.'],
+    ['points_budget', 25, 'How many points each voter can give out.'],
     ['max_per_song', 5, 'The most points that one voter can give to a single song.'],
     ['spotify_url', '', 'Spotify playlist link (from tools/playlists.py).'],
     ['youtube_playlist_url', '', 'YouTube Music playlist link (from tools/playlists.py).'],
@@ -472,7 +472,7 @@ function publicState_() {
     title: String(settings.contest_title || 'Holiday Song Contest'),
     notice: String(settings.notice || ''),
     perPerson: perPerson_(settings),
-    budget: intSetting_(settings, 'points_budget', 20, 1, 1000),
+    budget: intSetting_(settings, 'points_budget', 25, 1, 1000),
     maxPerSong: intSetting_(settings, 'max_per_song', 5, 1, 1000),
     spotifyUrl: String(settings.spotify_url || ''),
     youtubePlaylistUrl: String(settings.youtube_playlist_url || ''),
@@ -713,7 +713,7 @@ function check_(body) {
 function vote_(body) {
   var settings = settings_();
   requirePhase_(phaseOf_(settings), [4], 'Voting');
-  var budget = intSetting_(settings, 'points_budget', 20, 1, 1000);
+  var budget = intSetting_(settings, 'points_budget', 25, 1, 1000);
   var maxPer = Math.min(budget, intSetting_(settings, 'max_per_song', 5, 1, 1000));
   var name = playerName_(body.name);
   var songs = readTab_('Songs');

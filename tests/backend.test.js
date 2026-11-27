@@ -47,7 +47,7 @@ test('the first request creates the tabs and default settings', () => {
   for (const t of ['Settings', 'Songs', 'Checks', 'Votes']) assert.ok(b.ss.getSheetByName(t), t);
   assert.equal(s.phase, 1);
   assert.equal(s.perPerson, 3);
-  assert.equal(s.budget, 20);
+  assert.equal(s.budget, 25);
   assert.equal(s.maxPerSong, 5);
   b.context.setup(); // a second run adds nothing
   assert.equal(b.ss.getSheetByName('Settings').rows.length, 11);
