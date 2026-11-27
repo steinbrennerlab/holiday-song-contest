@@ -1,0 +1,6 @@
+tools/playlists.local.json
+tools/*.local.*
+*.local.md
+__pycache__/
+node_modules/
+.claude/

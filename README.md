@@ -1,0 +1,252 @@
+# Holiday Song Contest
+
+This is a small website for a song contest among family and friends. Each player submits three
+holiday songs. Then everyone says which songs they already know, players can swap a song that
+too many people knew, everyone listens and gives out points, and the reveal shows who picked
+which song. The site has no notes or comments, because the group talks about the songs together
+at the live reveal.
+
+- **Website:** a static site on GitHub Pages, in the `docs/` folder (plain HTML, CSS and
+  JavaScript, with no build step).
+- **Data:** a Google Sheet. A Google Apps Script web app (`apps-script/Code.gs`) reads and
+  writes the Sheet for the site.
+- **Finding songs:** players type the title and artist of each song. The backend searches
+  YouTube for the video, and the player can check it or choose a different one.
+- **Playlists:** the site makes a "Play all on YouTube" link, which works without a login.
+  `tools/playlists.py` also makes a Spotify playlist and a YouTube Music playlist in the host's
+  accounts.
+- **Moving to the next phase:** the host changes one cell in the Sheet (`Settings` → `phase`).
+  This doesn't need any change to the code.
+
+## The five phases
+
+| # | Phase | What players see | What players do |
+|---|---|---|---|
+| 1 | Submit | A form with three song slots, and the names of the players who have submitted | Enter their name and the title and artist of each song, and check the YouTube video that the site found. They can send fewer songs and add the rest later |
+| 2 | Songs we know | The songs in a shuffled order (with no names), a link to play them all, and the list of players | Enter their name and tick every song that they already know |
+| 3 | Swap | How many players knew each song | If they want to, swap any of their songs for a different one |
+| 4 | Listen & vote | The final list of songs, including any swaps, and a link to play them all | Enter their name and give out points (20 in total, and at most 5 to one song) |
+| 5 | Reveal | The winner, each player's total points, and every song's points, submitter and familiarity | Download the results as a CSV file |
+
+In phases 2 and 4, only players who submitted songs can take part. A name that has no songs
+gets an error message.
+
+### Keeping the host from seeing who picked which song
+
+The host also plays, so the site tries to keep the host from finding out by accident.
+
+- The Sheet stores submitter names and ballots in base64 (`b64:...`), so a quick look at the
+  Sheet shows nothing readable. Anyone who tries can decode base64, so this only prevents
+  accidents.
+- The backend doesn't send any submitter names to the site before phase 5, so the names can't
+  be found in the browser.
+- The songs appear in a shuffled order instead of the order in which they were submitted. The
+  order is the same for everyone and is set by `shuffle_seed`. The list of players is sorted
+  alphabetically.
+- **A player's name works as their key.** The site uses it to find their songs when they want
+  to change or swap them, and to stop them from ticking or voting for their own songs. Names
+  match when they differ only in capital letters, spaces or punctuation ("Beth Ann" matches
+  "beth-ann"). There is no password, so a player who typed someone else's name would see that
+  person's songs. The contest relies on players not doing that.
+
+## Setup (about 10 minutes)
+
+### 1. Make the Sheet and the backend
+
+1. Create a new Google Sheet, for example *Holiday Song Contest*.
+2. Choose **Extensions → Apps Script**. Delete the starter code, paste in all of
+   `apps-script/Code.gs`, and save.
+3. Turn on YouTube search. In the left sidebar of the Apps Script editor, click **+** next to
+   **Services**, choose **YouTube Data API v3**, and click **Add**. Keep the identifier
+   `YouTube`. (This uses the script owner's Google account, so it needs no API key. Google
+   allows about 100 searches a day, and the script saves each search for 6 hours.)
+4. Choose **Deploy → New deployment**. Click the gear icon and choose **Web app**. Set
+   *Execute as* to **Me** and *Who has access* to **Anyone**, and click **Deploy**. Google asks
+   you to authorize the script. Choose your account, then *Advanced → Go to (project) (unsafe)*
+   → *Allow*. (Google calls it "unsafe" only because Google hasn't reviewed a script that you
+   wrote yourself.) Copy the **Web app URL**, which ends in `/exec`.
+
+5. Give the script permission to search YouTube. Deploying doesn't always ask for this
+   permission, so run a function from the editor: choose **`setup`** in the function menu at the
+   top and click **Run**, then allow the permissions as in step 4. (`setup` only creates tabs and
+   settings that are missing, so it is safe to run at any time.) Without this permission, the
+   YouTube search fails with "You do not have permission to call youtube.search.list".
+
+If your Google account is in Google's Advanced Protection Program, Google blocks this
+authorization. In that case, do these steps from a different Google account, and share the
+Sheet with your main account.
+
+Open the web app URL in a browser. You should see text that starts with `{"ok":true,"phase":1`.
+The Sheet now has `Settings`, `Songs`, `Checks` and `Votes` tabs, because the script creates
+them on the first request.
+
+### 2. Connect the site to the backend
+
+Paste the web app URL into `docs/config.js`:
+
+```js
+window.CONTEST_CONFIG = {
+  API_URL: "https://script.google.com/macros/s/AKfy.../exec",
+};
+```
+
+### 3. Publish the site on GitHub Pages
+
+```bash
+gh repo create steinbrennerlab/holiday-song-contest --public --source . --push
+```
+
+Then, on GitHub, open **Settings → Pages → Build and deployment**. Choose *Deploy from a
+branch*, choose the branch `main` and the folder **`/docs`**, and click Save. After a minute or
+two, the site is at `https://steinbrennerlab.github.io/holiday-song-contest/`. Share that link
+with the players.
+
+The web app URL is then visible in the public repository. That is fine, because the URL only
+allows the same actions that the site allows.
+
+### 4. Check the settings
+
+The `Settings` tab in the Sheet has these settings:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `phase` | `1` | The current phase: a number from 1 to 5, or `submit`, `familiarity`, `swap`, `vote` or `reveal` |
+| `contest_title` | Holiday Song Contest | The title at the top of the page, which is also the name of the playlists |
+| `notice` | (blank) | An optional line under the title, for example "Submissions close Sunday Dec 14" |
+| `songs_per_person` | 3 | How many songs each player submits (from 1 to 10) |
+| `points_budget` | 20 | How many points each voter can give out |
+| `max_per_song` | 5 | The most points that one voter can give to one song |
+| `spotify_url` | (blank) | The link to the Spotify playlist (see "Spotify and YouTube Music playlists" below) |
+| `youtube_playlist_url` | (blank) | The link to the YouTube Music playlist |
+| `shuffle_seed` | random | Sets the shuffled order of the songs. Change it to shuffle the songs again for everyone |
+| `host_key` | random | A secret that `tools/playlists.py` uses to save the playlist links in this tab. Don't share it |
+
+A change takes effect the next time that someone loads the page. If someone already has the
+page open, the page checks for a new phase when they come back to the tab.
+
+## Running the contest
+
+1. **Phase 1.** Share the site. Each player enters their songs under their name, all at once or
+   a few at a time. Until you start phase 2, players can add, change or remove songs, and fix
+   the spelling of their name, under *Change your 3 songs*. The page lists the players who have
+   submitted, and it shows "2 of 3" next to a player who hasn't entered all of their songs.
+2. **Phase 2.** Set `phase` to `2`. Then make the playlists (see the next section). Each player
+   ticks the songs that they already know. Until the Spotify playlist exists, the page shows
+   "Spotify playlist coming soon".
+3. **Phase 3.** Set `phase` to `3`. Everyone sees how many players knew each song. Swapping is
+   optional. A player enters their name at the top of the page, and the page highlights their
+   songs in the list, with a swap button on each one (and a way to go back to the original
+   song). When the swaps are done, run `tools/playlists.py` again.
+4. **Phase 4.** Set `phase` to `4`. Players give out their points. If a player votes again, the
+   new votes replace the old ones.
+5. **Phase 5.** Set `phase` to `5`. Everyone sees the results. Use **Download CSV** on the page
+   to keep a copy.
+
+Ask everyone to use the same name in every round, because the site uses the name to connect a
+player's songs, their list of known songs and their votes. Each device remembers the name.
+
+### Spotify and YouTube Music playlists
+
+`tools/playlists.py` uses the `music_tools` package in the `../ytmusic` folder, including its
+Spotify login (`.env`) and its YouTube Music login (`browser.json`). The script reads the list
+of songs from the backend. The backend only sends that list in phases 2 to 4, and the list
+never includes names.
+
+```bash
+micromamba run -n myenv python tools/playlists.py --dry-run   # show the Spotify matches without changing anything
+micromamba run -n myenv python tools/playlists.py             # create the playlists, or fill them again
+```
+
+- **YouTube Music:** the script adds the exact videos from the contest to an *unlisted*
+  playlist. Anyone who has the link can play it.
+- **Spotify:** the script searches Spotify for each title and artist and adds the best match to
+  a public playlist. Check any match that the script marks as a *loose match*. To fix a missing
+  or wrong match, add the right track to `tools/spotify_overrides.json` and run the script
+  again. The key is the song's number on the site:
+
+  ```json
+  { "4": "https://open.spotify.com/track/...", "7": "https://open.spotify.com/track/..." }
+  ```
+
+- The script saves the playlist links in the Settings tab by itself, so that the site shows them.
+  For that, it needs the `host_key` from the Settings tab. Copy it once into
+  `tools/host.local.json`, which git never commits:
+
+  ```json
+  { "host_key": "ABCD..." }
+  ```
+
+  Without the key, the script prints the links, and you paste them into `spotify_url` and
+  `youtube_playlist_url` yourself.
+- The script saves the playlist IDs in `tools/playlists.local.json`. Later runs fill the same
+  playlists again, so the links in the Settings tab keep working after swaps.
+- If YouTube Music returns error 401 or shows 0 playlists, the login headers in `../ytmusic`
+  have expired. Refresh them with `ytmusicapi browser --file browser.json`, as that project's
+  README describes.
+
+## Next year
+
+In the Apps Script editor, run **`resetContest`**. It adds the date to the names of this
+year's `Songs`, `Checks` and `Votes` tabs so that you keep them, and it creates empty tabs. It
+also sets the phase to 1, chooses a new shuffle seed and clears the playlist links. The site and
+the web app URL stay the same. Delete `tools/playlists.local.json` so that the script makes
+new playlists.
+
+To run a second contest at the same time (for another group), make a copy of the Sheet with
+**File → Make a copy**, which also copies the script. Deploy the copy, and connect a copy of
+the site to it.
+
+## Changing the backend code
+
+After you edit `Code.gs` in the Apps Script editor, choose **Deploy → Manage deployments**,
+click the pencil icon, choose **Version: New version**, and click **Deploy**. This keeps the
+same URL. If you create a new deployment instead, it gets a new URL, and you have to put that
+URL in `config.js`.
+
+## Local preview and tests
+
+The tests and the local preview both run the real `Code.gs` against a fake Sheet that is kept
+in memory (`tools/fake-gas.js`). They need Node 18 or later and nothing else.
+
+```bash
+node --test tests/backend.test.js     # tests that run a whole contest through the backend
+node tools/dev-server.js --demo       # a preview at http://localhost:8787 with demo songs
+```
+
+In the preview, YouTube searches go through `tools/yt_search.py`, which uses ytmusicapi from
+the `myenv` environment. If that doesn't work, the preview makes up video IDs instead.
+
+To control the preview, open these addresses in the browser:
+
+- `/dev/phase/3` moves to a phase (1 to 5).
+- `/dev/demo` starts again with demo data. The players are Ana, Ben, Cleo, Dev and Elle with
+  3 songs each, and Finn with 2.
+- `/dev/reset` starts again with an empty contest.
+- `/dev/sheet` shows the raw data in the fake Sheet, as the host would see it.
+
+## Files
+
+| Path | What it is |
+|---|---|
+| `apps-script/Code.gs` | The backend: phases, checks on what players send, YouTube search, encoding, shuffling and the final count |
+| `docs/index.html`, `docs/style.css`, `docs/app.js` | The site |
+| `docs/config.js` | The web app URL |
+| `tools/playlists.py` | Makes the Spotify and YouTube Music playlists |
+| `tools/dev-server.js`, `tools/fake-gas.js`, `tools/yt_search.py` | The local preview, the fake Apps Script services, and the YouTube search for the preview |
+| `tests/backend.test.js` | The backend tests |
+
+## Troubleshooting
+
+- **"Could not reach the contest":** open the web app URL directly. If Google asks you to sign
+  in, the deployment's *Who has access* setting is not **Anyone**.
+- **Changes to Code.gs have no effect:** deploy a new version (see "Changing the backend code").
+- **"Finding songs on YouTube is not set up yet":** turn on the YouTube Data API service (setup
+  step 1.3), then deploy a new version.
+- **"You do not have permission to call youtube.search.list":** run `setup` from the Apps Script
+  editor and allow the permissions (setup step 1.5).
+- **"The YouTube search did not work right now":** Google's daily limit on searches may be used
+  up. Players can paste a YouTube link instead, and the limit resets the next day.
+- **A song title looks wrong in the Sheet:** the script writes every row as plain text on
+  purpose, so that a title such as `1999` doesn't become a number.
+- **"No songs are entered under …":** the player is spelling their name differently from when
+  they submitted. The page lists the players, so they can check the spelling.
