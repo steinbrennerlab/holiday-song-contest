@@ -37,8 +37,8 @@ BEATS = [
     ("02_submit", "First, pick two songs and enter a nickname everyone will recognize. Your picks stay hidden until the reveal, and you'll have about two weeks to submit."),
     ("03_known", "Next, everyone checks off any songs on the shuffled list that they already know."),
     ("04_swap", "If too many people already know one of your songs, you can swap it out for a deeper cut."),
-    ("05_vote", "Adam will let you know when it's time to vote. Then you'll have about two weeks to listen to the playlist, hand out twenty-five points, and guess who picked each song."),
-    ("06_reveal", "At the live reveal, our main prize goes to the winning song, plus prizes for most total points, most divisive song, and our top detective. Let's play!"),
+    ("05_vote", "Adam will let you know when it's time to vote. Then you'll have about two weeks to listen to the playlist, hand out twenty-five points, and guess who picked each song to compete for Top Detective."),
+    ("06_reveal", "At the live reveal, our main prize goes to the winning song, plus prizes for most total points, most divisive song, and our top detective for the most right guesses. Let's play!"),
 ]
 
 # Video parameters
@@ -710,7 +710,7 @@ def render_scene_submit(img: Image.Image, lt: float, dur: float, amp: float, t: 
         lock = assets["lock_gold"]
         img.paste(lock, (98, ny + 14), lock)
         d.text((152, ny + 12), "Use a nickname everyone recognizes", font=get_font("bold", 20), fill=INK + (255,))
-        d.text((152, ny + 38), "Your picks stay hidden until the reveal — so everyone can guess!", font=get_font("regular", 16), fill=MUTED + (255,))
+        d.text((152, ny + 38), "Like Poppy or Grandpa — your picks stay hidden until the reveal!", font=get_font("regular", 16), fill=MUTED + (255,))
 
     paste_santa(img, assets["santa_sm"], 848, 300, amp, t, dark_bg=False)
 
@@ -875,14 +875,14 @@ def render_scene_vote(img: Image.Image, lt: float, dur: float, amp: float, t: fl
     img.paste(mag, (rx0 + 110, ry0 + 54), mag)
 
     # Cycling dropdown pills
-    guesses = ["Not sure yet...", "Uncle Dave?", "Aunt Jeannette?", "Adam S!"]
-    g_idx = 0 if lt < g_start + 0.2 else min(3, 1 + int((lt - g_start - 0.2) / 0.70))
+    guesses = ["Not sure yet...", "Poppy?", "Grandpa!"]
+    g_idx = 0 if lt < g_start + 0.25 else min(2, 1 + int((lt - g_start - 0.25) / 1.10))
     dy0 = ry0 + 146
     d.text((rx0 + 22, dy0), "Who picked Song #4?", font=get_font("semi", 15), fill=MUTED + (255,))
     d.rounded_rectangle([rx0 + 20, dy0 + 26, rx1 - 20, dy0 + 70], radius=22, fill=SURFACE + (255,), outline=(BERRY if g_idx > 0 else LINE) + (255,), width=2)
     d.text((rx0 + 40, dy0 + 36), guesses[g_idx], font=get_font("bold", 19), fill=(BERRY if g_idx > 0 else MUTED) + (255,))
     draw_chevron_down(d, rx1 - 44, dy0 + 48, 7, MUTED + (255,))
-    d.text((rx0 + 22, dy0 + 82), "Optional — earn detective glory!", font=get_font("regular", 14), fill=MUTED + (255,))
+    d.text((rx0 + 22, dy0 + 82), "Most right guesses = Top Detective!", font=get_font("regular", 14), fill=MUTED + (255,))
 
     paste_santa(img, assets["santa_sm"], 848, 300, amp, t, dark_bg=False)
 
