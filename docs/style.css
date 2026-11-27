@@ -381,6 +381,13 @@ details.more[open] > summary { margin-bottom: 12px; }
 .who b { color: var(--berry); }
 
 .result .body { margin: 10px 0 0 64px; font-size: 14px; }
+
+/* The "Previous years" page: songs without a video thumbnail, and the year buttons. */
+.result.plain .head { grid-template-columns: 52px 1fr auto; }
+.result.plain .body { margin-top: 6px; }
+@media (max-width: 520px) { .result.plain .head { grid-template-columns: 40px 1fr; } .result.plain .pts { grid-column: 2; } }
+.year-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0 4px; }
+.year-tabs .btn { text-decoration: none; }
 @media (max-width: 520px) { .result .body { margin-left: 0; } }
 
 .rules { margin: 8px 0 16px; padding-left: 1.2em; }

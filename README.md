@@ -199,6 +199,30 @@ To run a second contest at the same time (for another group), make a copy of the
 **File → Make a copy**, which also copies the script. Deploy the copy, and connect a copy of
 the site to it.
 
+## Previous years
+
+The page `docs/past.html` (linked at the bottom of the main page) shows the results of earlier
+contests. Because the results are only for the family, the page asks "What is Thea's birthday?"
+and uses the answer as the password to open them.
+
+- The results are in `docs/past.data.json`, encrypted with AES-GCM. The key comes from the
+  answer through PBKDF2 (600,000 rounds). The browser decrypts the file, and each device
+  remembers the answer after the first time.
+- `tools/build_past.py` makes the file from the old results files: `2024_results.txt` (the
+  Music League results page, copied as text) and the 2025 Google Form responses (`.xlsx`).
+  Those files and the readable results stay on the host's computer and are not in git.
+- The script reads the answer from `past_password` in `tools/host.local.json` (not in git). Any
+  way of writing the date works, such as `Jan 5 2020` or `1/5/2020`.
+- To show the same person under one name in every year, add the name to `ALIASES` in the
+  script.
+
+```bash
+micromamba run -n myenv python tools/build_past.py
+```
+
+This keeps the results away from search engines and from anyone who finds the link. It is not
+strong protection: someone who copies the encrypted file could try every date until one works.
+
 ## Changing the backend code
 
 After you edit `Code.gs` in the Apps Script editor, choose **Deploy → Manage deployments**,
@@ -234,6 +258,8 @@ To control the preview, open these addresses in the browser:
 | `apps-script/Code.gs` | The backend: phases, checks on what players send, YouTube search, encoding, shuffling and the final count |
 | `docs/index.html`, `docs/style.css`, `docs/app.js` | The site |
 | `docs/config.js` | The web app URL |
+| `docs/past.html`, `docs/past.js`, `docs/past.data.json` | The "Previous years" page and its encrypted data |
+| `tools/build_past.py` | Makes `docs/past.data.json` from the old results files |
 | `tools/playlists.py` | Makes the Spotify and YouTube Music playlists |
 | `tools/dev-server.js`, `tools/fake-gas.js`, `tools/yt_search.py` | The local preview, the fake Apps Script services, and the YouTube search for the preview |
 | `tests/backend.test.js` | The backend tests |
