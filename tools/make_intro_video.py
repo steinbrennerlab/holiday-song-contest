@@ -33,12 +33,12 @@ KOKORO_URLS = [
 ]
 
 BEATS = [
-    ("01_intro", "Ho, ho, ho! Welcome to the Westwood Steinbrenner Holiday Song Contest!"),
-    ("02_submit", "First, pick three songs under a secret nickname."),
-    ("03_known", "Next, mark any songs you already know."),
-    ("04_swap", "Too famous? Swap it for a deeper cut!"),
-    ("05_vote", "Then listen to the playlist, hand out twenty-five points, and guess who picked what."),
-    ("06_reveal", "At the reveal, we crown our champion, and our top detective. Let's play!"),
+    ("01_intro", "Ho, ho, ho! Welcome to the Westwood Steinbrenner Song Contest! Any song is welcome, and here's how our five rounds work."),
+    ("02_submit", "First, pick two songs under a secret nickname. You'll have about two weeks to choose your songs and submit them."),
+    ("03_known", "Next, everyone checks off any songs on the shuffled list that they already know."),
+    ("04_swap", "If too many people already know one of your songs, you can swap it out for a deeper cut."),
+    ("05_vote", "Adam will let you know when it's time to vote. Then you'll have about two weeks to listen to the playlist, hand out twenty-five points, and guess who picked each song."),
+    ("06_reveal", "At the live reveal, our main prize goes to the winning song, plus prizes for most total points, most divisive song, and our top detective. Let's play!"),
 ]
 
 # Video parameters
@@ -205,9 +205,9 @@ def add_note(buf: np.ndarray, start_s: float, freq: float, dur: float = 0.7, amp
 
 
 def build_audio_track(audio_dir: Path, out_wav: Path):
-    lead_in = 0.35
-    gaps = [0.42, 0.36, 0.36, 0.40, 0.42]
-    tail_out = 1.15
+    lead_in = 0.55
+    gaps = [0.85, 0.80, 0.75, 0.75, 0.85]
+    tail_out = 1.60
 
     clips = [read_wav_f32(audio_dir / f"{slug}_trim.wav") for slug, _ in BEATS]
     # Normalize each beat gently so loudness is even
@@ -647,19 +647,19 @@ def render_scene_intro(img: Image.Image, lt: float, dur: float, amp: float, t: f
         ey_y = int(146 + (1 - t_eyebrow) * 18)
         draw_eyebrow_with_stars(d, rx, ey_y, "WESTWOOD · STEINBRENNER", get_font("bold", 19), GOLD_BRIGHT + (int(255 * t_eyebrow),))
 
-    t_title = ease_out_cubic((lt - 0.50) / 0.50)
+    t_title = ease_out_cubic((lt - 0.55) / 0.55)
     if t_title > 0:
         ty = int(238 + (1 - t_title) * 24)
-        draw_centered(d, rx, ty, "Holiday Song", get_font("display", 60), CREAM + (int(255 * t_title),))
+        draw_centered(d, rx, ty, "2026 Song", get_font("display", 60), CREAM + (int(255 * t_title),))
         draw_centered(d, rx, ty + 68, "Contest", get_font("display", 60), CREAM + (int(255 * t_title),))
 
     # Pill subtitle
-    t_pill = ease_out_back((lt - 1.15) / 0.50, s=1.2)
+    t_pill = ease_out_back((lt - 1.35) / 0.55, s=1.2)
     if t_pill > 0.01:
         py = int(395 + (1 - min(t_pill, 1.0)) * 22)
-        pw = int(320 * min(t_pill, 1.05))
+        pw = int(340 * min(t_pill, 1.05))
         d.rounded_rectangle([rx - pw // 2, py - 24, rx + pw // 2, py + 24], radius=24, fill=BERRY + (255,))
-        draw_centered(d, rx, py, "How it works in 5 quick rounds", get_font("bold", 19), (255, 255, 255, 255))
+        draw_centered(d, rx, py, "Any song welcome · 5 fun rounds", get_font("bold", 18), (255, 255, 255, 255))
 
 
 def render_scene_submit(img: Image.Image, lt: float, dur: float, amp: float, t: float, assets):
@@ -668,38 +668,42 @@ def render_scene_submit(img: Image.Image, lt: float, dur: float, amp: float, t: 
     draw_header_steps(img, 1)
 
     # Main content card
-    e_card = ease_out_cubic(lt / 0.40)
+    e_card = ease_out_cubic(lt / 0.45)
     cy_off = int((1 - e_card) * 24)
     draw_shadow_card(img, (48, 96 + cy_off, 735, 496 + cy_off), radius=20)
     d = ImageDraw.Draw(img, "RGBA")
 
-    d.text((80, 120 + cy_off), "1. Pick 3 songs", font=get_font("display", 34), fill=INK + (255,))
+    d.text((80, 120 + cy_off), "1. Pick 2 songs", font=get_font("display", 34), fill=INK + (255,))
+    # Timing badge (~2 weeks)
+    t_time = ease_out_back((lt - 2.30) / 0.45, s=1.25)
+    if t_time > 0.01:
+        d.rounded_rectangle([490, 122 + cy_off, 703, 156 + cy_off], radius=17, fill=PINE_SOFT + (255,), outline=PINE + (210,), width=2)
+        draw_centered(d, 596, 139 + cy_off, "~2 weeks to submit", get_font("bold", 16), PINE_DARK + (255,))
     d.text((80, 164 + cy_off), "Type title & artist — the site finds the YouTube video for you.", font=get_font("regular", 18), fill=MUTED + (255,))
 
-    # 3 animated song slot pills
+    # 2 animated song slot pills
     slots = [
         ("Song 1", "Your hidden gem", PINE, PINE_SOFT),
-        ("Song 2", "Upbeat crowd-pleaser", BERRY, BERRY_SOFT),
-        ("Song 3", "A total wildcard", GOLD, GOLD_SOFT),
+        ("Song 2", "Your wildcard pick", BERRY, BERRY_SOFT),
     ]
     for i, (num, sub, accent, soft) in enumerate(slots):
-        st = ease_out_back((lt - 0.35 - i * 0.28) / 0.45, s=1.25)
+        st = ease_out_back((lt - 0.45 - i * 0.45) / 0.50, s=1.25)
         if st <= 0.01:
             continue
-        x0 = 80 + i * 212
+        x0 = 80 + i * 327
         y0 = int(214 + cy_off + (1 - min(st, 1.0)) * 28)
-        d.rounded_rectangle([x0, y0, x0 + 196, y0 + 152], radius=16, fill=soft + (255,), outline=accent + (180,), width=2)
+        d.rounded_rectangle([x0, y0, x0 + 296, y0 + 152], radius=16, fill=soft + (255,), outline=accent + (180,), width=2)
         # Mini play tile
-        d.rounded_rectangle([x0 + 16, y0 + 16, x0 + 74, y0 + 54], radius=10, fill=accent + (255,))
-        draw_play_icon(d, x0 + 45, y0 + 35, 13, (255, 255, 255, 255))
-        d.text((x0 + 86, y0 + 22), num, font=get_font("bold", 20), fill=INK + (255,))
-        d.text((x0 + 16, y0 + 76), sub, font=get_font("semi", 15), fill=INK + (255,))
+        d.rounded_rectangle([x0 + 18, y0 + 18, x0 + 82, y0 + 58], radius=10, fill=accent + (255,))
+        draw_play_icon(d, x0 + 50, y0 + 38, 14, (255, 255, 255, 255))
+        d.text((x0 + 96, y0 + 24), num, font=get_font("bold", 22), fill=INK + (255,))
+        d.text((x0 + 18, y0 + 76), sub, font=get_font("semi", 16), fill=INK + (255,))
         # Decorative skeleton bars
-        d.rounded_rectangle([x0 + 16, y0 + 108, x0 + 160, y0 + 118], radius=5, fill=accent + (90,))
-        d.rounded_rectangle([x0 + 16, y0 + 126, x0 + 118, y0 + 134], radius=4, fill=accent + (55,))
+        d.rounded_rectangle([x0 + 18, y0 + 108, x0 + 244, y0 + 118], radius=5, fill=accent + (90,))
+        d.rounded_rectangle([x0 + 18, y0 + 126, x0 + 178, y0 + 134], radius=4, fill=accent + (55,))
 
     # Secret nickname badge pops in
-    t_nick = ease_out_back((lt - 1.35) / 0.45, s=1.2)
+    t_nick = ease_out_back((lt - 1.55) / 0.50, s=1.2)
     if t_nick > 0.01:
         ny = int(400 + cy_off + (1 - min(t_nick, 1.0)) * 18)
         d.rounded_rectangle([80, ny, 703, ny + 68], radius=14, fill=GOLD_SOFT + (255,), outline=GOLD + (200,), width=2)
@@ -716,7 +720,7 @@ def render_scene_known(img: Image.Image, lt: float, dur: float, amp: float, t: f
     draw_snow(img, t, dark_bg=False)
     draw_header_steps(img, 2)
 
-    e_card = ease_out_cubic(lt / 0.35)
+    e_card = ease_out_cubic(lt / 0.40)
     cy_off = int((1 - e_card) * 20)
     draw_shadow_card(img, (48, 96 + cy_off, 735, 496 + cy_off), radius=20)
     d = ImageDraw.Draw(img, "RGBA")
@@ -725,10 +729,10 @@ def render_scene_known(img: Image.Image, lt: float, dur: float, amp: float, t: f
     d.text((80, 162 + cy_off), "Check off every song on the shuffled list you already recognize.", font=get_font("regular", 18), fill=MUTED + (255,))
 
     rows = [
-        ("1", "Mystery Track A", "Indie Band", True, 0.55),
-        ("2", "Big Radio Classic", "Famous Artist", True, 1.00),
+        ("1", "Mystery Track A", "Indie Band", True, 0.85),
+        ("2", "Big Radio Classic", "Famous Artist", True, 1.65),
         ("3", "Deep Cut Gem", "Unknown Singer", False, 99.0),
-        ("4", "Family Throwback", "90s Favorites", True, 1.45),
+        ("4", "Family Throwback", "90s Favorites", True, 2.45),
     ]
     for i, (num, title, artist, will_tick, tick_t) in enumerate(rows):
         y0 = 208 + cy_off + i * 68
@@ -771,7 +775,8 @@ def render_scene_swap(img: Image.Image, lt: float, dur: float, amp: float, t: fl
     d.text((80, 162 + cy_off), "See how many players knew your song — swap if it's too famous!", font=get_font("regular", 18), fill=MUTED + (255,))
 
     # Top card: Famous song with hot red bar
-    swapped = lt >= 1.15
+    swap_t = max(1.8, dur * 0.45)
+    swapped = lt >= swap_t
     y1 = 202 + cy_off
     top_bg = SURFACE2 if swapped else BERRY_SOFT
     d.rounded_rectangle([80, y1, 703, y1 + 106], radius=14, fill=top_bg + (255,), outline=(LINE if swapped else BERRY) + (255,), width=2)
@@ -780,19 +785,19 @@ def render_scene_swap(img: Image.Image, lt: float, dur: float, amp: float, t: fl
     d.text((192, y1 + 14), "Big Radio Classic", font=get_font("bold", 22), fill=(MUTED if swapped else INK) + (255,))
     if swapped:
         # Strike-through line
-        st_p = ease_out_cubic((lt - 1.15) / 0.25)
+        st_p = ease_out_cubic((lt - swap_t) / 0.30)
         d.line([(190, y1 + 27), (190 + int(192 * st_p), y1 + 27)], fill=BERRY + (255,), width=4)
     d.text((192, y1 + 44), "Known by 7 of 8 players!", font=get_font("bold", 16), fill=BERRY + (255,))
 
     # Animated familiarity progress bar
-    bar_fill = ease_out_cubic(lt / 0.80) * 0.875
+    bar_fill = ease_out_cubic(lt / 1.15) * 0.875
     d.rounded_rectangle([192, y1 + 72, 675, y1 + 90], radius=9, fill=SURFACE + (255,))
     bw = max(18, int((675 - 192) * bar_fill))
     d.rounded_rectangle([192, y1 + 72, 192 + bw, y1 + 90], radius=9, fill=BERRY + (255,))
 
     # Swap arrow + new deeper cut card slides in
     if swapped:
-        sp = ease_out_back((lt - 1.15) / 0.45, s=1.3)
+        sp = ease_out_back((lt - swap_t) / 0.50, s=1.3)
         # Swap pill between cards
         d.rounded_rectangle([264, y1 + 118, 518, y1 + 144], radius=13, fill=PINE + (255,))
         draw_centered(d, 391, y1 + 131, "SWAPPED FOR A DEEPER CUT", get_font("bold", 13), (255, 255, 255, 255))
@@ -820,22 +825,26 @@ def render_scene_vote(img: Image.Image, lt: float, dur: float, amp: float, t: fl
     d = ImageDraw.Draw(img, "RGBA")
 
     d.text((80, 118 + cy_off), "4. Listen & vote", font=get_font("display", 34), fill=INK + (255,))
-    d.text((80, 162 + cy_off), "Play the final playlist on YouTube or Spotify, then score & guess!", font=get_font("regular", 18), fill=MUTED + (255,))
+    # Timing badge (~2 weeks to vote)
+    t_vtime = ease_out_back((lt - 2.35) / 0.45, s=1.25)
+    if t_vtime > 0.01:
+        d.rounded_rectangle([514, 120 + cy_off, 703, 154 + cy_off], radius=17, fill=PINE_SOFT + (255,), outline=PINE + (210,), width=2)
+        draw_centered(d, 608, 137 + cy_off, "~2 weeks to vote", get_font("bold", 16), PINE_DARK + (255,))
+    d.text((80, 164 + cy_off), "Adam will let you know when voting opens — score & guess!", font=get_font("semi", 17), fill=MUTED + (255,))
 
     # Left panel: 25 points budget + pips + stepper
     lx0, ly0, lx1, ly1 = 80, 206 + cy_off, 382, 468 + cy_off
     d.rounded_rectangle([lx0, ly0, lx1, ly1], radius=16, fill=PINE_SOFT + (255,), outline=PINE + (180,), width=2)
     d.text((lx0 + 20, ly0 + 18), "Hand out points", font=get_font("bold", 20), fill=INK + (255,))
 
-    # Animated 25 points counter
-    p_prog = ease_out_cubic((lt - 0.65) / 1.55)
+    # Animated 25 points counter (timed to "hand out twenty-five points")
+    p_start = max(2.8, dur * 0.40)
+    p_prog = ease_out_cubic((lt - p_start) / 2.0)
     pts_shown = int(round(25 * p_prog))
     d.text((lx0 + 20, ly0 + 48), f"{pts_shown}", font=get_font("display", 52), fill=PINE + (255,))
     d.text((lx0 + 100, ly0 + 74), "points total", font=get_font("bold", 20), fill=PINE_DARK + (255,))
     d.text((lx0 + 20, ly0 + 114), "Up to 5 points for any one song", font=get_font("semi", 15), fill=MUTED + (255,))
 
-    # 25 pips grid (5 cols x 5 rows? Or 10+10+5 neatly spaced -> 5 rows of 5 or 2 rows of 13? 9+9+7 -> let's do 2 rows: 13 + 12 or 5x5? 13 across fits nicely!)
-    # Actually 25 pips in 2 clean rows (13 on top, 12 on bottom) matches the real site's .pips!
     for i in range(25):
         row = 0 if i < 13 else 1
         col = i if i < 13 else i - 13
@@ -847,15 +856,16 @@ def render_scene_vote(img: Image.Image, lt: float, dur: float, amp: float, t: fl
     # Mini stepper widget
     sx0, sy0 = lx0 + 20, ly0 + 204
     d.rounded_rectangle([sx0, sy0, sx0 + 150, sy0 + 40], radius=20, fill=SURFACE + (255,), outline=PINE + (255,), width=2)
-    step_val = min(5, max(1, int(round(5 * clamp01((lt - 0.9) / 1.2)))))
+    step_val = min(5, max(1, int(round(5 * clamp01((lt - p_start) / 1.5)))))
     draw_centered(d, sx0 + 28, sy0 + 20, "−", get_font("bold", 22), INK + (255,))
     draw_centered(d, sx0 + 75, sy0 + 20, str(step_val), get_font("bold", 22), PINE + (255,))
     draw_centered(d, sx0 + 122, sy0 + 20, "+", get_font("bold", 22), INK + (255,))
     d.text((sx0 + 162, sy0 + 10), "max 5 / song", font=get_font("semi", 15), fill=PINE_DARK + (255,))
 
-    # Right panel: Detective guesses
+    # Right panel: Detective guesses (timed to "and guess who picked each song")
     rx0, ry0, rx1, ry1 = 402, 206 + cy_off, 703, 468 + cy_off
-    g_pop = ease_out_cubic((lt - 2.15) / 0.55)
+    g_start = max(5.2, dur * 0.64)
+    g_pop = ease_out_cubic((lt - g_start) / 0.55)
     r_outline = BERRY if g_pop > 0.2 else LINE
     r_bg = BERRY_SOFT if g_pop > 0.2 else SURFACE2
     d.rounded_rectangle([rx0, ry0, rx1, ry1], radius=16, fill=r_bg + (255,), outline=r_outline + (200,), width=2)
@@ -866,7 +876,7 @@ def render_scene_vote(img: Image.Image, lt: float, dur: float, amp: float, t: fl
 
     # Cycling dropdown pills
     guesses = ["Not sure yet...", "Uncle Dave?", "Aunt Jeannette?", "Adam S!"]
-    g_idx = 0 if lt < 2.35 else min(3, 1 + int((lt - 2.35) / 0.65))
+    g_idx = 0 if lt < g_start + 0.2 else min(3, 1 + int((lt - g_start - 0.2) / 0.70))
     dy0 = ry0 + 146
     d.text((rx0 + 22, dy0), "Who picked Song #4?", font=get_font("semi", 15), fill=MUTED + (255,))
     d.rounded_rectangle([rx0 + 20, dy0 + 26, rx1 - 20, dy0 + 70], radius=22, fill=SURFACE + (255,), outline=(BERRY if g_idx > 0 else LINE) + (255,), width=2)
@@ -900,36 +910,59 @@ def render_scene_reveal(img: Image.Image, lt: float, dur: float, amp: float, t: 
     draw_eyebrow_with_stars(d, W / 2, int(48 + (1 - e_h) * 14), "PHASE 5 · THE LIVE REVEAL", get_font("bold", 19), GOLD_BRIGHT + (int(255 * e_h),))
     draw_centered(d, W / 2, int(94 + (1 - e_h) * 18), "Who picked what?", get_font("display", 42), CREAM + (int(255 * e_h),))
 
-    # Left trophy card: Music Champion (pops on "crown our champion")
-    t_champ = ease_out_back((lt - 0.55) / 0.50, s=1.35)
+    # Left trophy card: Winning Song (main prize)
+    t_champ = ease_out_back((lt - 0.55) / 0.55, s=1.35)
     if t_champ > 0.01:
         y_off = int((1 - min(t_champ, 1.0)) * 30)
-        draw_shadow_card(img, (68, 148 + y_off, 388, 368 + y_off), radius=20, fill=CREAM, outline=GOLD_BRIGHT, outline_w=3)
+        draw_shadow_card(img, (68, 144 + y_off, 378, 370 + y_off), radius=20, fill=CREAM, outline=GOLD_BRIGHT, outline_w=3)
         tr = assets["trophy"]
-        img.paste(tr, (228 - tr.size[0] // 2, 168 + y_off), tr)
-        draw_centered(d, 228, 286 + y_off, "Music Champion", get_font("display", 26), INK + (255,))
-        draw_centered(d, 228, 322 + y_off, "Most total points across 3 songs", get_font("semi", 15), MUTED + (255,))
+        img.paste(tr, (223 - tr.size[0] // 2, 156 + y_off), tr)
+        draw_centered(d, 223, 268 + y_off, "Winning Song", get_font("display", 27), INK + (255,))
+        d.rounded_rectangle([161, 294 + y_off, 285, 320 + y_off], radius=13, fill=GOLD_SOFT + (255,), outline=GOLD + (200,), width=1)
+        draw_centered(d, 223, 307 + y_off, "MAIN PRIZE", get_font("bold", 12), GOLD + (255,))
+        draw_centered(d, 223, 342 + y_off, "Most points on one song", get_font("semi", 15), MUTED + (255,))
 
-    # Right detective card: Top Detective (pops on "and our top detective")
-    t_det = ease_out_back((lt - 1.65) / 0.50, s=1.35)
+    # Right 3 stacked prize cards (total points, most divisive, top detective)
+    t_tot = ease_out_back((lt - 2.65) / 0.45, s=1.25)
+    if t_tot > 0.01:
+        y_off = int((1 - min(t_tot, 1.0)) * 20)
+        draw_shadow_card(img, (398, 144 + y_off, 738, 212 + y_off), radius=16, fill=CREAM, outline=PINE, outline_w=3)
+        draw_star(d, 430, 178 + y_off, 17, GOLD + (255,))
+        d.text((462, 155 + y_off), "Most Total Points", font=get_font("bold", 19), fill=INK + (255,))
+        d.text((462, 181 + y_off), "Combined across 2 songs", font=get_font("regular", 14), fill=MUTED + (255,))
+
+    t_div = ease_out_back((lt - 4.10) / 0.45, s=1.25)
+    if t_div > 0.01:
+        y_off = int((1 - min(t_div, 1.0)) * 20)
+        draw_shadow_card(img, (398, 223 + y_off, 738, 291 + y_off), radius=16, fill=CREAM, outline=GOLD, outline_w=3)
+        # Split-room badge: opposing pine & berry halves with a crisp divider
+        bx0, by0, bx1, by1 = 412, 239 + y_off, 448, 275 + y_off
+        d.pieslice([bx0, by0, bx1, by1], 90, 270, fill=PINE + (255,))
+        d.pieslice([bx0, by0, bx1, by1], 270, 90, fill=BERRY + (255,))
+        d.line([(430, by0 + 2), (430, by1 - 2)], fill=CREAM + (255,), width=3)
+        d.ellipse([bx0, by0, bx1, by1], outline=GOLD + (255,), width=2)
+        d.text((462, 234 + y_off), "Most Divisive Song", font=get_font("bold", 19), fill=INK + (255,))
+        d.text((462, 260 + y_off), "Biggest split in voter scores", font=get_font("regular", 14), fill=MUTED + (255,))
+
+    t_det = ease_out_back((lt - 5.45) / 0.45, s=1.25)
     if t_det > 0.01:
-        y_off = int((1 - min(t_det, 1.0)) * 30)
-        draw_shadow_card(img, (416, 148 + y_off, 736, 368 + y_off), radius=20, fill=CREAM, outline=BERRY, outline_w=3)
-        mg = assets["magnifier_lg"]
-        img.paste(mg, (576 - mg.size[0] // 2, 168 + y_off), mg)
-        draw_centered(d, 576, 286 + y_off, "Top Detective", get_font("display", 26), INK + (255,))
-        draw_centered(d, 576, 322 + y_off, "Most players guessed right", get_font("semi", 15), MUTED + (255,))
+        y_off = int((1 - min(t_det, 1.0)) * 20)
+        draw_shadow_card(img, (398, 302 + y_off, 738, 370 + y_off), radius=16, fill=CREAM, outline=BERRY, outline_w=3)
+        mg = assets["magnifier_xs"]
+        img.paste(mg, (408, 314 + y_off), mg)
+        d.text((462, 313 + y_off), "Top Detective", font=get_font("bold", 19), fill=INK + (255,))
+        d.text((462, 339 + y_off), "Most players guessed right", font=get_font("regular", 14), fill=MUTED + (255,))
 
     # Jolly Santa on the right
     paste_santa(img, assets["santa_sm"], 848, 258, amp, t, dark_bg=True)
 
     # Big CTA pill on "Let's play!"
-    t_cta = ease_out_back((lt - 3.05) / 0.45, s=1.4)
+    t_cta = ease_out_back((lt - max(6.2, dur - 2.3)) / 0.50, s=1.4)
     if t_cta > 0.01:
         cy = int(442 + (1 - min(t_cta, 1.0)) * 28)
         pw = int(470 * min(t_cta, 1.03))
         d.rounded_rectangle([W // 2 - pw // 2, cy - 34, W // 2 + pw // 2, cy + 34], radius=34, fill=BERRY + (255,), outline=GOLD_BRIGHT + (255,), width=3)
-        draw_centered(d, W // 2, cy, "Let's play!  Pick your 3 songs below", get_font("display", 25), (255, 255, 255, 255))
+        draw_centered(d, W // 2, cy, "Let's play!  Pick your 2 songs below", get_font("display", 25), (255, 255, 255, 255))
 
 
 def make_pine_background() -> Image.Image:
@@ -946,7 +979,7 @@ def make_pine_background() -> Image.Image:
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--audio-dir", type=Path, default=None, help="Reuse existing *_trim.wav clips")
-    parser.add_argument("--speed", type=float, default=1.03, help="Kokoro voice speed")
+    parser.add_argument("--speed", type=float, default=0.95, help="Kokoro voice speed")
     args = parser.parse_args()
 
     ffmpeg = find_bin("ffmpeg")
@@ -967,6 +1000,8 @@ def main():
         "santa_sm": [make_santa_sprite(128, m) for m in (0.0, 0.35, 0.7, 1.0)],
         "trophy": make_trophy_sprite(92),
         "magnifier": make_magnifier_sprite(76),
+        "magnifier_xs": make_magnifier_sprite(44),
+        "magnifier_sm": make_magnifier_sprite(56),
         "magnifier_lg": make_magnifier_sprite(92),
         "note_gold": make_music_note_sprite(34, GOLD_BRIGHT),
         "note_cream": make_music_note_sprite(28, CREAM),

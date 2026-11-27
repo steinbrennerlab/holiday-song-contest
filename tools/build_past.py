@@ -13,7 +13,9 @@ Run from the project folder:  micromamba run -n myenv python tools/build_past.py
 import argparse
 import base64
 import hashlib
+import io
 import json
+import math
 import os
 import re
 import sys
@@ -22,10 +24,13 @@ from pathlib import Path
 
 import openpyxl
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from PIL import Image, ImageOps
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "past.data.json"
 HOST_FILE = ROOT / "tools" / "host.local.json"
+PHOTOS_DIR = ROOT / "tools" / "past_photos"
+PHOTO_MAX_PX = 1400
 ITERATIONS = 600_000  # PBKDF2 rounds; docs/past.js reads the number from the data file
 
 # The same person can appear under different names in different years. Map each name to the
@@ -150,6 +155,29 @@ def rank_by(items, key):
         it["rank"] = 1 + sum(1 for o in items if key(o) > key(it))
 
 
+def divisiveness_of(votes):
+    """Population standard deviation of points from eligible voters, rounded to 2 decimals."""
+    if not votes:
+        return 0.0
+    mean = sum(votes) / len(votes)
+    variance = sum((x - mean) ** 2 for x in votes) / len(votes)
+    return round(math.sqrt(variance), 2)
+
+
+def divisive_ranking(songs):
+    ranked = [
+        {
+            "title": s["title"], "artist": s["artist"], "submitter": s["submitter"],
+            "points": s["points"], "voters": s["voters"],
+            "divisiveness": s["divisiveness"], "votes": s["votes"],
+        }
+        for s in songs if s["divisiveness"] > 0
+    ]
+    ranked.sort(key=lambda s: (-s["divisiveness"], -s["points"], s["title"].lower()))
+    rank_by(ranked, lambda s: s["divisiveness"])
+    return ranked
+
+
 def player_totals(songs):
     by = defaultdict(lambda: {"points": 0, "songs": []})
     for s in songs:
@@ -171,7 +199,8 @@ def parse_music_league(path):
     lines = [ln.strip() for ln in path.read_text(encoding="utf-8").splitlines()]
     lines = [ln for ln in lines if ln]
     starts = [i for i, ln in enumerate(lines) if ln == "Album art"]
-    songs = []
+    all_voters = set()
+    raw_songs = []
     for n, start in enumerate(starts):
         block = lines[start + 1:(starts[n + 1] if n + 1 < len(starts) else len(lines))]
         # title, artist, album, "from Spotify", points, "N voters", rank, "User avatar", submitter, then votes
@@ -194,11 +223,20 @@ def parse_music_league(path):
                 i += 1
             if i < len(rest) and rest[i].isdigit():
                 votes.append({"voter": voter, "points": int(rest[i])})
+                all_voters.add(voter)
                 i += 1
         assert sum(v["points"] for v in votes) == points, (title, votes, points)
+        raw_songs.append((title, artist, submitter, points, votes))
+
+    songs = []
+    for title, artist, submitter, points, votes in raw_songs:
+        other_votes = [v["points"] for v in votes if v["voter"] != submitter]
+        eligible = len(all_voters) - (1 if submitter in all_voters else 0)
+        vote_vec = sorted(other_votes + [0] * max(0, eligible - len(other_votes)), reverse=True)
         songs.append({
             "title": title, "artist": artist, "submitter": submitter,
             "points": points, "voters": len(votes),
+            "divisiveness": divisiveness_of(vote_vec), "votes": vote_vec,
         })
     songs.sort(key=lambda s: -s["points"])
     rank_by(songs, lambda s: s["points"])
@@ -208,6 +246,7 @@ def parse_music_league(path):
         "how": "Played on Music League. Each player gave out points to the other players' songs.",
         "songs": songs,
         "players": player_totals(songs),
+        "divisive": divisive_ranking(songs),
     }
 
 
@@ -236,8 +275,11 @@ def parse_form_2025(path):
     for j, title in enumerate(titles):
         pts = voters = right = guessers = 0
         right_by = []
+        other_votes = []
         for name, b in zip(FORM_ORDER_2025, ballots):
             p = int(b[2 + j] or 0)
+            if name != pickers[j]:
+                other_votes.append(p)
             if p:
                 pts += p
                 voters += 1
@@ -247,9 +289,11 @@ def parse_form_2025(path):
                 if g == pickers[j]:
                     right += 1
                     right_by.append(name)
+        vote_vec = sorted(other_votes, reverse=True)
         songs.append({
             "title": title, "artist": ARTISTS_2025[title], "submitter": pickers[j],
             "points": pts, "voters": voters,
+            "divisiveness": divisiveness_of(vote_vec), "votes": vote_vec,
             "guessers": guessers, "guessedRight": right, "guessedRightBy": sorted(right_by),
         })
     songs.sort(key=lambda s: -s["points"])
@@ -278,6 +322,7 @@ def parse_form_2025(path):
                "and guessed who picked each song.",
         "songs": songs,
         "players": player_totals(songs),
+        "divisive": divisive_ranking(songs),
         "guessing": guessing,
         "notes": [
             "The form recorded song titles only. The artists come from that year's Spotify playlist.",
@@ -286,6 +331,21 @@ def parse_form_2025(path):
             "The guessing scores count only the other players' songs.",
         ],
     }
+
+
+def load_photo(year):
+    """Loads tools/past_photos/<year>.(jpg|jpeg|png), strips EXIF, resizes, and returns a data URL."""
+    for ext in (".jpg", ".jpeg", ".png"):
+        path = PHOTOS_DIR / f"{year}{ext}"
+        if path.exists():
+            with Image.open(path) as img:
+                img = ImageOps.exif_transpose(img).convert("RGB")
+                img.thumbnail((PHOTO_MAX_PX, PHOTO_MAX_PX), Image.LANCZOS)
+                buf = io.BytesIO()
+                img.save(buf, format="JPEG", quality=82, optimize=True)
+            b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+            return f"data:image/jpeg;base64,{b64}", len(buf.getvalue())
+    return None, 0
 
 
 def main():
@@ -307,17 +367,25 @@ def main():
     # The ranked Spotify playlists from tools/past_playlists.py, if it has been run.
     playlists = ROOT / "tools" / "past_playlists.local.json"
     saved = json.loads(playlists.read_text(encoding="utf-8")) if playlists.exists() else {}
+    photo_kb = {}
     for y in years:
         if saved.get(str(y["year"])):
             y["spotifyUrl"] = "https://open.spotify.com/playlist/" + saved[str(y["year"])]
+        photo_url, size = load_photo(y["year"])
+        if photo_url:
+            y["photo"] = photo_url
+            photo_kb[y["year"]] = size / 1024
     OUT.write_text(json.dumps(encrypt({"years": years}, password)) + "\n", encoding="utf-8")
     for y in years:
         top = y["players"][0]
+        div = y["divisive"][0] if y.get("divisive") else None
+        div_str = f'; most divisive "{div["title"]}" ({div["divisiveness"]:.2f})' if div else ""
+        ph_str = f'; photo {photo_kb[y["year"]]:.0f} KB' if y["year"] in photo_kb else ""
         names = sorted(p["name"] for p in y["players"])
         print(f'{y["year"]}: {len(y["songs"])} songs; top song "{y["songs"][0]["title"]}"; '
-              f'top player {top["name"]} ({top["points"]}); players: {", ".join(names)}; '
-              f'playlist: {y.get("spotifyUrl", "none")}')
-    print(f"Wrote {OUT.relative_to(ROOT)} (encrypted)")
+              f'top player {top["name"]} ({top["points"]}){div_str}{ph_str}; '
+              f'players: {", ".join(names)}; playlist: {y.get("spotifyUrl", "none")}')
+    print(f"Wrote {OUT.relative_to(ROOT)} (encrypted, {OUT.stat().st_size / 1024:.0f} KB)")
 
 
 if __name__ == "__main__":

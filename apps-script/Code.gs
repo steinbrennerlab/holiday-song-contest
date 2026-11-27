@@ -37,10 +37,11 @@ var TABS = {
 
 function defaultSettings_() {
   return [
-    ['phase', 1, 'The current phase: 1 = submit, 2 = songs we know, 3 = swap, 4 = vote, 5 = reveal.'],
+    ['phase', 1, 'The current phase: 1 = submit, 2 = songs we know, 3 = swap, 4 = vote, 5 = reveal (uses reveal_step below).'],
+    ['reveal_step', 0, 'During phase 5: 0 = voting closed (waiting), 1 = best guessers, 2 = most divisive, 3 = player totals, 4 (or yes) = full reveal & winning song.'],
     ['contest_title', '2026 Song Contest', 'Shown at the top of the site and used as the playlist name.'],
     ['notice', '', 'Optional line under the title, e.g. "Submissions close Sunday Dec 14".'],
-    ['songs_per_person', 3, 'How many songs each player submits.'],
+    ['songs_per_person', 2, 'How many songs each player submits.'],
     ['points_budget', 25, 'How many points each voter can give out.'],
     ['max_per_song', 5, 'The most points that one voter can give to a single song.'],
     ['spotify_url', '', 'Spotify playlist link (from tools/playlists.py).'],
@@ -148,6 +149,7 @@ function resetContest() {
   });
   setup();
   setSetting_('phase', 1);
+  setSetting_('reveal_step', 0);
   setSetting_('shuffle_seed', randomToken_(10));
   setSetting_('spotify_url', '');
   setSetting_('youtube_playlist_url', '');
@@ -242,13 +244,28 @@ function phaseOf_(settings) {
   return aliases[raw] || 1;
 }
 
+function revealStep_(settings) {
+  var raw = String(settings.reveal_step === undefined ? '0' : settings.reveal_step).trim().toLowerCase();
+  if (!raw) return 0;
+  var n = parseInt(raw, 10);
+  if (!isNaN(n)) return Math.max(0, Math.min(4, n));
+  var aliases = {
+    wait: 0, waiting: 0, closed: 0, no: 0, false: 0, off: 0,
+    guessers: 1, guessing: 1, detective: 1,
+    divisive: 2,
+    totals: 3, players: 3,
+    all: 4, full: 4, yes: 4, true: 4, on: 4, open: 4, reveal: 4
+  };
+  return aliases[raw] || 0;
+}
+
 function intSetting_(settings, key, fallback, min, max) {
   var n = parseInt(settings[key], 10);
   if (isNaN(n)) n = fallback;
   return Math.max(min, Math.min(max, n));
 }
 
-function perPerson_(settings) { return intSetting_(settings, 'songs_per_person', 3, 1, 10); }
+function perPerson_(settings) { return intSetting_(settings, 'songs_per_person', 2, 1, 10); }
 
 // ---------------------------------------------------------------------------------------------
 // Encoding, hashing, ids
@@ -485,7 +502,26 @@ function publicState_() {
     return out;
   }
   if (phase === 5) {
-    out.results = tally_(songs, players);
+    var step = revealStep_(settings);
+    out.revealStep = step;
+    if (step === 0) {
+      out.votersCount = readTab_('Votes').length;
+      out.checkersCount = readTab_('Checks').length;
+      return out;
+    }
+    var full = tally_(songs, players);
+    if (step >= 4) {
+      out.results = full;
+      return out;
+    }
+    var partial = { voters: full.voters, checkers: full.checkers, guessing: full.guessing };
+    if (step >= 2) partial.divisive = full.divisive.filter(function (d) { return d.rank <= 3; });
+    if (step >= 3) {
+      partial.players = full.players.map(function (p) {
+        return { name: p.name, points: p.points, rank: p.rank };
+      });
+    }
+    out.results = partial;
     return out;
   }
 
@@ -782,12 +818,15 @@ function tally_(songs, players) {
 
   var rows = songs.map(function (s) {
     var pts = 0, voters = 0, dropped = 0;
+    var otherVotes = [];
+    var supporters = [];
     var guesses = [], rightBy = [], counts = {};
     ballots.forEach(function (b) {
       var p = Number(b.points[s.id] || 0);
+      if (b.key !== s.name_key) otherVotes.push(p);
       if (p > 0) {
         if (b.key === s.name_key) dropped += p;
-        else { pts += p; voters++; }
+        else { pts += p; voters++; supporters.push({ name: b.name, points: p }); }
       }
       var g = b.guesses[s.id];
       if (g && nameOf[g] && b.key !== s.name_key) {
@@ -796,6 +835,14 @@ function tally_(songs, players) {
         if (g === s.name_key) rightBy.push(b.name);
       }
     });
+    supporters.sort(function (a, b) { return b.points - a.points || (a.name < b.name ? -1 : 1); });
+    var divisiveness = 0;
+    if (otherVotes.length) {
+      var mean = otherVotes.reduce(function (a, x) { return a + x; }, 0) / otherVotes.length;
+      var variance = otherVotes.reduce(function (a, x) { var d = x - mean; return a + d * d; }, 0) / otherVotes.length;
+      divisiveness = Math.round(Math.sqrt(variance) * 100) / 100;
+    }
+    otherVotes.sort(function (a, b) { return b - a; });
     var top = null;
     Object.keys(counts).forEach(function (k) {
       if (!top || counts[k] > top.count) top = { name: nameOf[k], count: counts[k], right: k === s.name_key };
@@ -807,6 +854,8 @@ function tally_(songs, players) {
       orig: { title: s.orig_title, artist: s.orig_artist, url: s.orig_url, video: s.orig_video },
       submitter: decode_(s.name),
       points: pts, voters: voters, selfPointsDropped: dropped,
+      supporters: supporters,
+      divisiveness: divisiveness, votes: otherVotes,
       known: fam[s.id].count, knownBy: fam[s.id].names,
       guessers: guesses.length, guessedRight: rightBy.length, guessedRightBy: rightBy.sort(),
       topGuess: top, guesses: guesses
@@ -845,11 +894,25 @@ function tally_(songs, players) {
   totals.forEach(function (t) {
     t.rank = 1 + totals.filter(function (o) { return o.points > t.points; }).length;
   });
+  var divisive = rows.filter(function (r) { return r.divisiveness > 0; }).map(function (r) {
+    return {
+      id: r.id, title: r.title, artist: r.artist, submitter: r.submitter,
+      points: r.points, voters: r.voters, divisiveness: r.divisiveness, votes: r.votes
+    };
+  });
+  divisive.sort(function (a, b) {
+    return b.divisiveness - a.divisiveness || b.points - a.points || (a.title < b.title ? -1 : 1);
+  });
+  divisive.forEach(function (d) {
+    d.rank = 1 + divisive.filter(function (o) { return o.divisiveness > d.divisiveness; }).length;
+  });
+
   rows.forEach(function (r) { delete r.key; });
 
   return {
     songs: rows,
     players: totals,
+    divisive: divisive,
     guessing: guessing,
     voters: ballots.map(function (b) { return b.name; }).sort(),
     checkers: checks.length

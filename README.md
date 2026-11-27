@@ -2,7 +2,7 @@
 
 **The live site: https://steinbrennerlab.org/holiday-song-contest/**
 
-This is a small website for a song contest among family and friends. Each player submits three
+This is a small website for a song contest among family and friends. Each player submits two
 songs, which can be any songs at all, not only holiday songs. Then everyone says which songs they already know, players can swap a song that
 too many people knew, everyone listens, gives out points and guesses who picked each song, and
 the reveal shows who picked which song. The site has no notes or comments, because the group
@@ -24,11 +24,11 @@ talks about the songs together at the live reveal.
 
 | # | Phase | What players see | What players do |
 |---|---|---|---|
-| 1 | Submit | A form with three song slots, and the names of the players who have submitted | Enter a nickname that nobody else uses, and the title and artist of each song, and check the YouTube video that the site found. They can send fewer songs and add the rest later |
+| 1 | Submit | A form with two song slots, and the names of the players who have submitted | Enter a nickname that nobody else uses, and the title and artist of each song, and check the YouTube video that the site found. They can send fewer songs and add the rest later |
 | 2 | Songs we know | The songs in a shuffled order (with no names), a link to play them all, and the list of players | Enter their name and tick every song that they already know |
 | 3 | Swap | How many players knew each song | If they want to, swap any of their songs for a different one |
 | 4 | Listen & vote | The final list of songs, including any swaps, and a link to play them all | Enter their name, give out points (25 in total, and at most 5 to one song), and guess who picked each song. The guesses are optional |
-| 5 | Reveal | The winner, each player's total points, the best guessers, and every song's points, submitter, familiarity and correct guesses | Download the results as a CSV file |
+| 5 | Reveal | The winning song, song rankings, each player's total points, the most divisive songs, the best guessers, and every song's points, submitter, familiarity and correct guesses | Download the results as a CSV file |
 
 In phases 2 and 4, only players who submitted songs can take part. A name that has no songs
 gets an error message.
@@ -114,9 +114,10 @@ The `Settings` tab in the Sheet has these settings:
 | Setting | Default | What it does |
 |---|---|---|
 | `phase` | `1` | The current phase: a number from 1 to 5, or `submit`, `familiarity`, `swap`, `vote` or `reveal` |
+| `reveal_step` | `0` | During phase 5: `0` = voting closed (waiting), `1` = best guessers, `2` = most divisive, `3` = player totals, `4` (or `yes`) = full reveal |
 | `contest_title` | 2026 Song Contest | The title at the top of the page, which is also the name of the playlists |
 | `notice` | (blank) | An optional line under the title, for example "Submissions close Sunday Dec 14" |
-| `songs_per_person` | 3 | How many songs each player submits (from 1 to 10) |
+| `songs_per_person` | 2 | How many songs each player submits (from 1 to 10) |
 | `points_budget` | 25 | How many points each voter can give out |
 | `max_per_song` | 5 | The most points that one voter can give to one song |
 | `spotify_url` | (blank) | The link to the Spotify playlist (see "Spotify and YouTube Music playlists" below) |
@@ -131,8 +132,8 @@ page open, the page checks for a new phase when they come back to the tab.
 
 1. **Phase 1.** Share the site. Each player enters their songs under their name, all at once or
    a few at a time. Until you start phase 2, players can add, change or remove songs, and fix
-   the spelling of their name, under *Change your 3 songs*. The page lists the players who have
-   submitted, and it shows "2 of 3" next to a player who hasn't entered all of their songs.
+   the spelling of their name, under *Change your 2 songs*. The page lists the players who have
+   submitted, and it shows "1 of 2" next to a player who hasn't entered all of their songs.
 2. **Phase 2.** Set `phase` to `2`. Then make the playlists (see the next section). Each player
    ticks the songs that they already know. Until the Spotify playlist exists, the page shows
    "Spotify playlist coming soon".
@@ -142,8 +143,11 @@ page open, the page checks for a new phase when they come back to the tab.
    song). When the swaps are done, run `tools/playlists.py` again.
 4. **Phase 4.** Set `phase` to `4`. Players give out their points, and they can guess who picked
    each song. If a player votes again, the new votes and guesses replace the old ones.
-5. **Phase 5.** Set `phase` to `5`. Everyone sees the results. Use **Download CSV** on the page
-   to keep a copy.
+5. **Phase 5.** Set `phase` to `5` to close voting (everyone sees a "Waiting for the live reveal"
+   screen until you unlock awards). During the live reveal, step `reveal_step` from `1` (Best
+   guessers) → `2` (Most divisive) → `3` (Player totals) → `4` (Full reveal & winning song), or
+   set `reveal_step` straight to `4` / `yes` to reveal everything at once. Use **Download CSV** on
+   the page to keep a copy.
 
 Each player chooses a nickname that nobody else uses, such as "David S" when there are two
 Davids. Ask everyone to use the same nickname in every round, because the site uses it to
@@ -213,8 +217,10 @@ and uses the answer as the password to open them.
   answer through PBKDF2 (600,000 rounds). The browser decrypts the file, and each device
   remembers the answer after the first time.
 - `tools/build_past.py` makes the file from the old results files: `2024_results.txt` (the
-  Music League results page, copied as text) and the 2025 Google Form responses (`.xlsx`).
-  Those files and the readable results stay on the host's computer and are not in git.
+  Music League results page, copied as text), the 2025 Google Form responses (`.xlsx`), and any
+  year photos placed in `tools/past_photos/<year>.jpg`. Those files and the readable results stay
+  on the host's computer and are not in git; the photos are stripped of EXIF metadata, resized, and
+  encrypted inside `docs/past.data.json`.
 - The script reads the answer from `past_password` in `tools/host.local.json` (not in git). Any
   way of writing the date works, such as `Jan 5 2020` or `1/5/2020`.
 - To show the same person under one name in every year, add the name to `ALIASES` in the
@@ -256,8 +262,9 @@ the `myenv` environment. If that doesn't work, the preview makes up video IDs in
 To control the preview, open these addresses in the browser:
 
 - `/dev/phase/3` moves to a phase (1 to 5).
+- `/dev/reveal/2` moves to phase 5 at `reveal_step` `0`–`4` (`0` = waiting, `4` = full reveal).
 - `/dev/demo` starts again with demo data. The players are Ana, Ben, Cleo, Dev and Elle with
-  3 songs each, and Finn with 2.
+  2 songs each, and Finn with 1.
 - `/dev/reset` starts again with an empty contest.
 - `/dev/sheet` shows the raw data in the fake Sheet, as the host would see it.
 

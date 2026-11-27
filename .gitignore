@@ -1,4 +1,5 @@
 tools/playlists.local.json
+tools/past_photos/
 tools/*.local.*
 *.local.md
 __pycache__/

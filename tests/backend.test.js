@@ -22,17 +22,17 @@ function ok(res) {
 
 const song = (p, i, title) => ({ url: yt(vid(p, i)), title: title || `${p} song ${i}`, artist: `${p} artist` });
 
-/** Four players with three songs each (Dmitri has only two). */
+/** Four players with two songs each (Dmitri has only one). */
 function runSubmissions(b) {
-  ok(b.post({ action: 'submit', name: 'Adam', songs: [song('A', 1, 'Fairytale of New York'), song('A', 2), song('A', 3)] }));
+  ok(b.post({ action: 'submit', name: 'Adam', songs: [song('A', 1, 'Fairytale of New York'), song('A', 2)] }));
   ok(b.post({ action: 'submit', name: 'Beth Ann', songs: [
     { url: `https://youtu.be/${vid('B', 1)}?si=xyz`, title: '=HYPERLINK("x")', artist: '+Formula Artist' },
-    song('B', 2), song('B', 3)] }));
+    song('B', 2)] }));
   ok(b.post({ action: 'submit', name: 'Cara', songs: [
     { url: `https://music.youtube.com/watch?v=${vid('C', 1)}&list=RD`, title: '1999', artist: 'Prince' },
-    song('C', 2), song('C', 3)] }));
+    song('C', 2)] }));
   ok(b.post({ action: 'submit', name: 'Dmitri', songs: [
-    { url: `https://www.youtube.com/shorts/${vid('D', 1)}`, title: 'Ñoño ünicode ✓', artist: 'D artist' }, song('D', 2)] }));
+    { url: `https://www.youtube.com/shorts/${vid('D', 1)}`, title: 'Ñoño ünicode ✓', artist: 'D artist' }] }));
 }
 
 /** Each player's song ids, by slot. */
@@ -46,11 +46,11 @@ test('the first request creates the tabs and default settings', () => {
   const s = ok(b.get());
   for (const t of ['Settings', 'Songs', 'Checks', 'Votes']) assert.ok(b.ss.getSheetByName(t), t);
   assert.equal(s.phase, 1);
-  assert.equal(s.perPerson, 3);
+  assert.equal(s.perPerson, 2);
   assert.equal(s.budget, 25);
   assert.equal(s.maxPerSong, 5);
   b.context.setup(); // a second run adds nothing
-  assert.equal(b.ss.getSheetByName('Settings').rows.length, 11);
+  assert.equal(b.ss.getSheetByName('Settings').rows.length, 12);
 });
 
 test('an empty tab with old columns is relabelled; one with data is not touched', () => {
@@ -68,7 +68,7 @@ test('an empty tab with old columns is relabelled; one with data is not touched'
   assert.match(b.post({ action: 'vote', name: 'Beth', points: { [adamSong]: 1 } }).error, /older version/);
 });
 
-test('phase 1: three songs, partial entries, edits, duplicates, nothing leaks', () => {
+test('phase 1: two songs, partial entries, edits, duplicates, nothing leaks', () => {
   const b = freshContest();
   runSubmissions(b);
 
@@ -77,9 +77,9 @@ test('phase 1: three songs, partial entries, edits, duplicates, nothing leaks', 
   assert.ok(!raw.includes('#FORMULA!'));
 
   const s = ok(b.get());
-  assert.equal(s.songCount, 11);
+  assert.equal(s.songCount, 7);
   assert.deepEqual(s.submitters, [
-    { name: 'Adam', count: 3 }, { name: 'Beth Ann', count: 3 }, { name: 'Cara', count: 3 }, { name: 'Dmitri', count: 2 }]);
+    { name: 'Adam', count: 2 }, { name: 'Beth Ann', count: 2 }, { name: 'Cara', count: 2 }, { name: 'Dmitri', count: 1 }]);
   assert.equal(s.songs, undefined);
 
   // Refusals
@@ -89,32 +89,32 @@ test('phase 1: three songs, partial entries, edits, duplicates, nothing leaks', 
   assert.match(b.post({ action: 'submit', name: 'Eve', songs: [song('Z', 1), { url: 'https://vimeo.com/1', title: 't', artist: 'a' }] }).error, /Song 2: That doesn't look like a YouTube link/);
   assert.match(b.post({ action: 'submit', name: 'Eve', songs: [{ url: yt(vid('Z', 1)), title: '', artist: 'a' }] }).error, /Song 1: Please fill in the song title/);
   assert.match(b.post({ action: 'submit', name: 'Eve', songs: [] }).error, /at least one song/);
-  assert.match(b.post({ action: 'submit', name: 'Eve', songs: [song('Z', 1), song('Z', 2), song('Z', 3), song('Z', 4)] }).error, /can enter up to 3 songs/);
+  assert.match(b.post({ action: 'submit', name: 'Eve', songs: [song('Z', 1), song('Z', 2), song('Z', 3)] }).error, /can enter up to 2 songs/);
 
   // Lookup by name (case/space-insensitive), slots in order
   const cara = ok(b.post({ action: 'lookup', name: '  CARA ' })).entry;
   assert.equal(cara.name, 'Cara');
-  assert.deepEqual(cara.songs.map((x) => [x.slot, x.title]), [[1, '1999'], [2, 'C song 2'], [3, 'C song 3']]);
+  assert.deepEqual(cara.songs.map((x) => [x.slot, x.title]), [[1, '1999'], [2, 'C song 2']]);
   assert.equal(cara.songs[0].n, undefined);
   assert.equal(ok(b.post({ action: 'lookup', name: 'Nobody' })).entry, null);
 
-  // Dmitri adds his third song; Cara blanks her second (removes it) and keeps the others' ids.
-  ok(b.post({ action: 'edit', name: 'dmitri', songs: [song('D', 1, 'Ñoño ünicode ✓'), song('D', 2), song('D', 3)] }));
-  assert.equal(ok(b.post({ action: 'lookup', name: 'Dmitri' })).entry.songs.length, 3);
+  // Dmitri adds his second song; Cara blanks her second (removes it) and keeps the first's id.
+  ok(b.post({ action: 'edit', name: 'dmitri', songs: [song('D', 1, 'Ñoño ünicode ✓'), song('D', 2)] }));
+  assert.equal(ok(b.post({ action: 'lookup', name: 'Dmitri' })).entry.songs.length, 2);
   const before = idsOf(b, 'Cara');
-  ok(b.post({ action: 'edit', name: 'Cara', songs: [{ url: yt(vid('C', 1)), title: '1999 (Edit)', artist: 'Prince' }, null, song('C', 3)] }));
+  ok(b.post({ action: 'edit', name: 'Cara', songs: [{ url: yt(vid('C', 1)), title: '1999 (Edit)', artist: 'Prince' }, null] }));
   const after = ok(b.post({ action: 'lookup', name: 'Cara' })).entry.songs;
-  assert.deepEqual(after.map((x) => x.id), [before[0], before[2]]);
+  assert.deepEqual(after.map((x) => x.id), [before[0]]);
   assert.equal(after[0].title, '1999 (Edit)');
   assert.equal(after[0].orig.title, '1999 (Edit)');
   // Swapping a video between your own slots is fine
-  ok(b.post({ action: 'edit', name: 'Cara', songs: [song('C', 3), null, { url: yt(vid('C', 1)), title: '1999', artist: 'Prince' }] }));
+  ok(b.post({ action: 'edit', name: 'Cara', songs: [song('C', 2), { url: yt(vid('C', 1)), title: '1999', artist: 'Prince' }] }));
   assert.match(b.post({ action: 'edit', name: 'Nobody', songs: [song('Z', 1)] }).error, /No songs are entered under "Nobody"/);
 
   // Renaming: all of a player's songs move; can't take someone else's name.
   assert.match(b.post({ action: 'edit', name: 'Dmitri', newName: 'Adam', songs: [song('D', 1)] }).error, /already entered songs under/);
-  ok(b.post({ action: 'edit', name: 'Dmitri', newName: 'Dmitri K', songs: [song('D', 1, 'Ñoño ünicode ✓'), song('D', 2), song('D', 3)] }));
-  assert.equal(ok(b.post({ action: 'lookup', name: 'dmitri k' })).entry.songs.length, 3);
+  ok(b.post({ action: 'edit', name: 'Dmitri', newName: 'Dmitri K', songs: [song('D', 1, 'Ñoño ünicode ✓'), song('D', 2)] }));
+  assert.equal(ok(b.post({ action: 'lookup', name: 'dmitri k' })).entry.songs.length, 2);
   assert.equal(ok(b.post({ action: 'lookup', name: 'Dmitri' })).entry, null);
 
   // Formula-looking text survives round trip as text.
@@ -131,8 +131,8 @@ test('full contest: familiarity, swap, vote, reveal', () => {
   // Phase 2: songs appear in a stable shuffled order, without names; players are listed.
   b.setSetting('phase', 'familiarity');
   let s = ok(b.get());
-  assert.equal(s.songs.length, 11);
-  assert.deepEqual(s.songs.map((x) => x.n), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  assert.equal(s.songs.length, 7);
+  assert.deepEqual(s.songs.map((x) => x.n), [1, 2, 3, 4, 5, 6, 7]);
   assert.deepEqual(s.players, ['Adam', 'Beth Ann', 'Cara', 'Dmitri']);
   assert.ok(!JSON.stringify(s.songs).includes('Adam'));
   assert.deepEqual(ok(b.get()).songs.map((x) => x.id), s.songs.map((x) => x.id), 'order is stable');
@@ -159,7 +159,7 @@ test('full contest: familiarity, swap, vote, reveal', () => {
   assert.equal(known[C[0]], 0);
   assert.equal(known[C[1]], 1);
   const adam = ok(b.post({ action: 'lookup', name: 'Adam' })).entry;
-  assert.deepEqual(adam.songs.map((x) => x.known), [2, 0, 0]);
+  assert.deepEqual(adam.songs.map((x) => x.known), [2, 0]);
   assert.ok(adam.songs.every((x) => x.n >= 1));
 
   assert.match(b.post({ action: 'edit', name: 'Adam', songs: [song('Z', 1)] }).error, /closed/);
@@ -188,31 +188,62 @@ test('full contest: familiarity, swap, vote, reveal', () => {
   assert.match(b.post({ action: 'vote', name: 'Adam', points: { [B[0]]: 5, [C[0]]: 5, [D[0]]: 1 } }).error, /only have 10/);
   assert.match(b.post({ action: 'vote', name: 'Adam', points: { [B[0]]: 1.5 } }).error, /whole numbers/);
   assert.match(b.post({ action: 'vote', name: 'Adam', points: {} }).error, /at least one/);
-  assert.match(b.post({ action: 'vote', name: 'adam', points: { [A[2]]: 3 } }).error, /own songs/);
+  assert.match(b.post({ action: 'vote', name: 'adam', points: { [A[1]]: 3 } }).error, /own songs/);
 
   assert.match(b.post({ action: 'vote', name: 'Adam', points: { [B[0]]: 1 }, guesses: { [B[0]]: 'Zed' } }).error,
     /"Zed" is not one of the players/);
 
   // Guesses: own songs and the voter's own name are dropped; names match however they are typed.
   const g = ok(b.post({ action: 'vote', name: 'Adam', points: { [C[0]]: 5, [D[0]]: 5 },
-    guesses: { [B[0]]: 'beth  ann', [C[0]]: 'Dmitri', [A[1]]: 'Cara', [D[0]]: 'Adam', [D[1]]: '' } }));
+    guesses: { [B[0]]: 'beth  ann', [C[0]]: 'Dmitri', [A[1]]: 'Cara', [D[0]]: 'Adam', [B[1]]: '' } }));
   assert.equal(g.guessed, 2);
   ok(b.post({ action: 'vote', name: 'Beth Ann', points: { [A[0]]: 5, [A[1]]: 2 },
     guesses: { [A[1]]: 'Adam', [C[1]]: 'Cara', [C[0]]: 'Dmitri' } }));
   ok(b.post({ action: 'vote', name: 'Cara', points: { [A[0]]: 5, [D[0]]: 5 } }));
   ok(b.post({ action: 'vote', name: 'Dmitri', points: { [A[0]]: 1 } }));
-  ok(b.post({ action: 'vote', name: 'dmitri', points: { [A[0]]: 4, [C[2]]: 2 } })); // replaces
+  ok(b.post({ action: 'vote', name: 'dmitri', points: { [A[0]]: 4, [C[1]]: 2 } })); // replaces
   assert.deepEqual(ok(b.get()).voted, ['Adam', 'Beth Ann', 'Cara', 'Dmitri'], 'names are stored as submitted');
   assert.ok(!JSON.stringify(b.ss.getSheetByName('Votes').rows).includes(A[0]), 'ballots are encoded');
 
-  // Phase 5: reveal.
+  // Phase 5: staged reveal (0 = waiting, 1 = guessers, 2 = divisive, 3 = player totals, 4/yes = full).
   b.setSetting('phase', 'reveal');
   s = ok(b.get());
+  assert.equal(s.revealStep, 0);
+  assert.equal(s.results, undefined, 'nothing leaks while waiting for reveal');
+  assert.equal(s.votersCount, 4);
+
+  b.setSetting('reveal_step', 1);
+  s = ok(b.get());
+  assert.equal(s.revealStep, 1);
+  assert.equal(s.results.songs, undefined);
+  assert.equal(s.results.divisive, undefined);
+  assert.equal(s.results.players, undefined);
+  assert.equal(s.results.guessing.length, 2);
+
+  b.setSetting('reveal_step', 2);
+  s = ok(b.get());
+  assert.equal(s.revealStep, 2);
+  assert.equal(s.results.songs, undefined);
+  assert.equal(s.results.players, undefined);
+  assert.ok(s.results.divisive.every((d) => d.rank <= 3), 'stage 2 only sends top 3 divisive');
+
+  b.setSetting('reveal_step', 3);
+  s = ok(b.get());
+  assert.equal(s.revealStep, 3);
+  assert.equal(s.results.songs, undefined);
+  assert.equal(s.results.players.length, 4);
+  assert.equal(s.results.players[0].songs, undefined, 'stage 3 hides per-song points until full reveal');
+
+  b.setSetting('reveal_step', 'yes');
+  s = ok(b.get());
+  assert.equal(s.revealStep, 4);
   const r = s.results;
   assert.equal(s.songs, undefined);
   const byId = Object.fromEntries(r.songs.map((x) => [x.id, x]));
   assert.equal(byId[A[0]].points, 14);   // 5 Beth + 5 Cara + 4 dmitri
   assert.equal(byId[A[0]].voters, 3);
+  assert.deepEqual(byId[A[0]].supporters, [
+    { name: 'Beth Ann', points: 5 }, { name: 'Cara', points: 5 }, { name: 'Dmitri', points: 4 }]);
   assert.equal(byId[A[0]].rank, 1);
   assert.equal(byId[A[0]].submitter, 'Adam');
   assert.equal(byId[A[0]].known, 2);
@@ -223,14 +254,23 @@ test('full contest: familiarity, swap, vote, reveal', () => {
   assert.equal(byId[B[0]].points, 0);
   assert.equal(byId[A[0]].key, undefined, 'no name keys in results');
 
+  // Divisiveness: standard deviation across eligible voters (0s included); [5,5,0] and [5,0,0] tie for most divisive.
+  assert.deepEqual(byId[A[0]].votes, [5, 5, 4]);
+  assert.equal(byId[A[0]].divisiveness, 0.47);
+  assert.deepEqual(byId[D[0]].votes, [5, 5, 0]);
+  assert.equal(byId[D[0]].divisiveness, 2.36);
+  assert.equal(byId[B[0]].divisiveness, 0);
+  assert.deepEqual(r.divisive.map((d) => [d.id, d.divisiveness, d.rank]),
+    [[D[0], 2.36, 1], [C[0], 2.36, 1], [A[1], 0.94, 3], [C[1], 0.94, 3], [A[0], 0.47, 5]]);
+
   assert.deepEqual(r.players.map((p) => [p.name, p.points, p.rank]),
     [['Adam', 16, 1], ['Dmitri', 10, 2], ['Cara', 7, 3], ['Beth Ann', 0, 4]]);
-  assert.equal(r.players[0].songs.length, 3);
+  assert.equal(r.players[0].songs.length, 2);
   assert.deepEqual(r.voters, ['Adam', 'Beth Ann', 'Cara', 'Dmitri']);
 
   // Guessing: Adam got Beth Ann's song right and Cara's wrong; Beth Ann got two of three right.
   assert.deepEqual(r.guessing.map((x) => [x.name, x.right, x.made, x.possible, x.rank]),
-    [['Beth Ann', 2, 3, 8, 1], ['Adam', 1, 2, 8, 2]]);
+    [['Beth Ann', 2, 3, 5, 1], ['Adam', 1, 2, 5, 2]]);
   assert.equal(byId[B[0]].guessedRight, 1);
   assert.deepEqual(byId[B[0]].guessedRightBy, ['Adam']);
   assert.equal(byId[C[0]].guessers, 2);
@@ -248,6 +288,7 @@ test('ties share a rank', () => {
   b.setSetting('phase', 4);
   ok(b.post({ action: 'vote', name: 'Beth Ann', points: { [A[0]]: 3, [C[0]]: 3, [D[0]]: 1 } }));
   b.setSetting('phase', 5);
+  b.setSetting('reveal_step', 4);
   const ranks = ok(b.get()).results.songs.slice(0, 4).map((x) => [x.points, x.rank]);
   assert.deepEqual(ranks, [[3, 1], [3, 1], [1, 3], [0, 4]]);
 });

@@ -13,6 +13,84 @@
   }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); }
 
+  var PREVIEW = 3;
+
+  function foldCard(opts) {
+    var items = opts.items || [];
+    if (!items.length) return '';
+    var top = items.slice(0, PREVIEW);
+    var rest = items.slice(PREVIEW);
+    var openTag = opts.listTag === 'div' ? '<div style="margin-top:8px">' : '<ol class="totals">';
+    var closeTag = opts.listTag === 'div' ? '</div>' : '</ol>';
+    var head = rest.length
+      ? '<button type="button" class="fold-head" aria-expanded="false">' +
+          '<span><span class="fold-title">' + h(opts.title) + '</span>' + (opts.sub ? '<span class="sub">' + h(opts.sub) + '</span>' : '') + '</span>' +
+          '<span class="fold-pill" data-closed="Show all ' + items.length + ' ▾" data-open="Show top ' + PREVIEW + ' ▴">Show all ' + items.length + ' ▾</span>' +
+        '</button>'
+      : '<h2>' + h(opts.title) + '</h2>' + (opts.sub ? '<p class="muted small">' + h(opts.sub) + '</p>' : '');
+    return '<section class="card' + (rest.length ? ' fold' : '') + '">' + head +
+      (opts.extra || '') +
+      openTag + top.map(opts.render).join('') + closeTag +
+      (rest.length ? '<div class="fold-rest" hidden>' + openTag + rest.map(opts.render).join('') + closeTag + '</div>' : '') +
+      '</section>';
+  }
+
+  function wireFolds(root) {
+    var cards = root.querySelectorAll('.card.fold');
+    for (var i = 0; i < cards.length; i++) {
+      (function (card) {
+        var btn = card.querySelector('.fold-head');
+        var rest = card.querySelector('.fold-rest');
+        var pill = card.querySelector('.fold-pill');
+        function setOpen(open) {
+          rest.hidden = !open;
+          card.classList.toggle('open', open);
+          btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+          pill.textContent = pill.getAttribute(open ? 'data-open' : 'data-closed');
+        }
+        btn.onclick = function () { setOpen(rest.hidden); };
+        card.addEventListener('click', function (ev) {
+          if (!rest.hidden) return;
+          if (ev.target.closest('a, button')) return;
+          if (window.getSelection && String(window.getSelection())) return;
+          setOpen(true);
+        });
+      })(cards[i]);
+    }
+  }
+
+  function playerRow(p) {
+    return '<li><span class="rank r' + p.rank + '">' + p.rank + '</span><div><b>' + h(p.name) + '</b><div class="small muted">' +
+      p.songs.map(function (s) { return h(s.title) + ' (' + s.points + ')'; }).join(' · ') + '</div></div>' +
+      '<span class="pts"><b>' + p.points + '</b></span></li>';
+  }
+
+  function divisiveRow(d) {
+    return '<li><span class="rank r' + d.rank + '">' + d.rank + '</span><div><b>' + h(d.title) + '</b>' +
+      '<div class="small muted">' + (d.artist ? h(d.artist) + ' · ' : '') + 'picked by ' + h(d.submitter) +
+      (d.votes && d.votes.length ? ' · scores: ' + d.votes.join(', ') : '') + '</div></div>' +
+      '<span class="pts"><b>' + Number(d.divisiveness).toFixed(2) + '</b> <span>spread</span></span></li>';
+  }
+
+  function guessRow(g) {
+    return '<li><span class="rank r' + g.rank + '">' + g.rank + '</span><div><b>' + h(g.name) + '</b><div class="small muted">' +
+      'guessed ' + g.made + ' of ' + plural(g.possible, 'song') + '</div></div>' +
+      '<span class="pts"><b>' + g.right + '</b> <span>right</span></span></li>';
+  }
+
+  function songRow(s) {
+    var body = '';
+    if (s.guessers !== undefined) {
+      body = '<div class="body muted">' + s.guessedRight + ' of ' + plural(s.guessers, 'player') + ' guessed that ' + h(s.submitter) +
+        ' picked it' + (s.guessedRight ? ' (' + s.guessedRightBy.map(h).join(', ') + ')' : '') + '.</div>';
+    }
+    return '<div class="result plain"><div class="head"><div class="rank r' + s.rank + '">' + s.rank + '</div>' +
+      '<div><div class="t">' + h(s.title) + '</div>' + (s.artist ? '<div class="a">' + h(s.artist) + '</div>' : '') +
+      '<div class="who">picked by <b>' + h(s.submitter) + '</b></div></div>' +
+      '<div class="pts"><b>' + s.points + '</b> <span>' + (s.points === 1 ? 'point' : 'points') + ' from ' + plural(s.voters, 'voter') + '</span></div></div>' +
+      body + '</div>';
+  }
+
   function show(year) {
     var y = years.filter(function (x) { return String(x.year) === String(year); })[0] || years[0];
     tabs.innerHTML = years.map(function (x) {
@@ -22,48 +100,58 @@
 
     var html = '';
     var winners = y.players.filter(function (p) { return p.rank === 1; });
+    var extras = [];
+    if (y.songs && y.songs[0] && y.songs[0].points > 0) {
+      var topSongs = y.songs.filter(function (s) { return s.rank === 1; });
+      extras.push('Top song: ' + topSongs.map(function (s) { return '<b>' + h(s.title) + '</b>'; }).join(' &amp; ') +
+        ' (' + plural(y.songs[0].points, 'point') + ')');
+    }
+    if (y.divisive && y.divisive[0] && y.divisive[0].divisiveness > 0) {
+      var topDivs = y.divisive.filter(function (d) { return d.rank === 1; });
+      extras.push('Most divisive: ' + topDivs.map(function (d) { return '<b>' + h(d.title) + '</b>'; }).join(' &amp; ') +
+        ' (' + Number(y.divisive[0].divisiveness).toFixed(2) + ')');
+    }
+    if (y.guessing && y.guessing[0] && y.guessing[0].right > 0) {
+      var topGuessers = y.guessing.filter(function (g) { return g.rank === 1; });
+      extras.push('Best guesser: <b>' + topGuessers.map(function (g) { return h(g.name); }).join(' &amp; ') +
+        '</b> (' + y.guessing[0].right + ' right)');
+    }
     html += '<div class="card podium"><div class="crown" aria-hidden="true">🏆</div>' +
       '<h2>' + winners.map(function (p) { return h(p.name); }).join(' &amp; ') + '</h2>' +
       '<p class="muted">' + (winners.length > 1 ? 'tied for first place in ' : 'won ') + y.year + ' with ' +
       plural(winners[0].points, 'point') + ' in total for their songs</p>' +
-      '<p class="small muted">' + h(y.how) + '</p></div>';
+      '<p class="small muted">' + h(y.how) + '</p>' +
+      (extras.length ? '<p class="podium-extras small muted">' + extras.join(' · ') + '</p>' : '') + '</div>';
 
-    html += '<div class="card"><h2>Player totals</h2><ol class="totals">' + y.players.map(function (p) {
-      return '<li><span class="rank r' + p.rank + '">' + p.rank + '</span><div><b>' + h(p.name) + '</b><div class="small muted">' +
-        p.songs.map(function (s) { return h(s.title) + ' (' + s.points + ')'; }).join(' · ') + '</div></div>' +
-        '<span class="pts"><b>' + p.points + '</b></span></li>';
-    }).join('') + '</ol></div>';
-
-    if (y.guessing && y.guessing.length) {
-      html += '<div class="card"><h2>Best guessers</h2><p class="muted small">How many of the other players\' songs each person matched to the right player.</p>' +
-        '<ol class="totals">' + y.guessing.map(function (g) {
-          return '<li><span class="rank r' + g.rank + '">' + g.rank + '</span><div><b>' + h(g.name) + '</b><div class="small muted">' +
-            'guessed ' + g.made + ' of ' + plural(g.possible, 'song') + '</div></div>' +
-            '<span class="pts"><b>' + g.right + '</b> <span>right</span></span></li>';
-        }).join('') + '</ol></div>';
+    if (/^data:image\/(jpeg|png|webp);base64,/.test(y.photo || '')) {
+      html += '<figure class="card year-photo"><img src="' + h(y.photo) + '" alt="' + h(y.year) + ' Song Contest photo"></figure>';
     }
 
+    html += foldCard({ title: 'Player totals', items: y.players, render: playerRow });
+    html += foldCard({
+      title: 'Most divisive songs',
+      sub: 'Songs that split the room — highest spread in points across voters (standard deviation).',
+      items: y.divisive,
+      render: divisiveRow
+    });
+    html += foldCard({
+      title: 'Best guessers',
+      sub: "How many of the other players' songs each person matched to the right player.",
+      items: y.guessing,
+      render: guessRow
+    });
+
     var listen = /^https:\/\/open\.spotify\.com\//.test(y.spotifyUrl || '')
-      ? '<div class="listen"><a class="btn sp" target="_blank" rel="noopener" href="' + h(y.spotifyUrl) + '">Spotify playlist, in ranked order</a></div>'
+      ? '<div class="listen" style="margin-top:10px"><a class="btn sp" target="_blank" rel="noopener" href="' + h(y.spotifyUrl) + '">Spotify playlist, in ranked order</a></div>'
       : '';
-    html += '<div class="card"><h2>Song rankings</h2>' + listen + '<div style="margin-top:8px">' + y.songs.map(function (s) {
-      var body = '';
-      if (s.guessers !== undefined) {
-        body = '<div class="body muted">' + s.guessedRight + ' of ' + plural(s.guessers, 'player') + ' guessed that ' + h(s.submitter) +
-          ' picked it' + (s.guessedRight ? ' (' + s.guessedRightBy.map(h).join(', ') + ')' : '') + '.</div>';
-      }
-      return '<div class="result plain"><div class="head"><div class="rank r' + s.rank + '">' + s.rank + '</div>' +
-        '<div><div class="t">' + h(s.title) + '</div>' + (s.artist ? '<div class="a">' + h(s.artist) + '</div>' : '') +
-        '<div class="who">picked by <b>' + h(s.submitter) + '</b></div></div>' +
-        '<div class="pts"><b>' + s.points + '</b> <span>' + (s.points === 1 ? 'point' : 'points') + ' from ' + plural(s.voters, 'voter') + '</span></div></div>' +
-        body + '</div>';
-    }).join('') + '</div></div>';
+    html += foldCard({ title: 'Song rankings', extra: listen, items: y.songs, render: songRow, listTag: 'div' });
 
     if (y.notes && y.notes.length) {
       html += '<div class="card"><h3 class="small">Notes</h3><ul class="rules small muted">' +
         y.notes.map(function (n) { return '<li>' + h(n) + '</li>'; }).join('') + '</ul></div>';
     }
     app.innerHTML = html;
+    wireFolds(app);
   }
 
   // ---- Unlocking ---------------------------------------------------------------------------

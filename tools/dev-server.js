@@ -6,6 +6,7 @@
 //
 // Controls for the host (open these addresses in the browser):
 //   /dev/phase/3      move to a phase (1-5)
+//   /dev/reveal/2     set phase 5 and reveal_step (0-4: 0=wait, 1=guessers, 2=divisive, 3=totals, 4=full)
 //   /dev/demo         start again with demo data: songs, ticks and votes for every phase
 //   /dev/reset        start again with an empty contest
 //   /dev/sheet        the raw data in the fake spreadsheet, as the host would see it
@@ -64,12 +65,12 @@ function reset() {
 // Real, embeddable holiday songs (ids checked against YouTube) so thumbnails and play-all work.
 const v = (id) => `https://www.youtube.com/watch?v=${id}`;
 const DEMO = {
-  Ana: [['Fairytale of New York', 'The Pogues', v('j9jbdgZidu8')], ['Father Christmas', 'The Kinks', v('fPPCPqDINEk')], ['Sleigh Ride', 'Ella Fitzgerald', v('NRSvczD9840')]],
-  Ben: [['Christmas Wrapping', 'The Waitresses', v('nud2TQNahaU')], ['Run Rudolph Run', 'Chuck Berry', v('YiadNVhaGwk')], ['Jesus Christ', 'Big Star', v('KIO3KvvgCqA')]],
-  Cleo: [['Christmas Time Is Here', 'Vince Guaraldi Trio', v('YvI_FNrczzQ')], ['December Will Be Magic Again', 'Kate Bush', v('3SldDENZ_jU')], ['Just Like Christmas', 'Low', v('JDhhCArk1H8')]],
-  Dev: [['River', 'Joni Mitchell', v('OLHxxBTl71I')], ['Christmas Unicorn', 'Sufjan Stevens', v('kghR_O3-rdY')], ['The Christmas Song', 'Nat King Cole', v('wKhRnZZ0cJI')]],
-  Elle: [['2000 Miles', 'Pretenders', v('AEyGZlBdkaA')], ['Merry Xmas Everybody', 'Slade', v('WM7M7zSMJcw')], ['Christmas in Hollis', 'Run-DMC', v('OR07r0ZMFb8')]],
-  Finn: [['Snoopy\'s Christmas', 'The Royal Guardsmen', v('0-hWZGIWe_U')], ['Christmas (Baby Please Come Home)', 'Darlene Love', v('RtrQzTo8rkE')]],
+  Ana: [['Fairytale of New York', 'The Pogues', v('j9jbdgZidu8')], ['Father Christmas', 'The Kinks', v('fPPCPqDINEk')]],
+  Ben: [['Christmas Wrapping', 'The Waitresses', v('nud2TQNahaU')], ['Run Rudolph Run', 'Chuck Berry', v('YiadNVhaGwk')]],
+  Cleo: [['Christmas Time Is Here', 'Vince Guaraldi Trio', v('YvI_FNrczzQ')], ['December Will Be Magic Again', 'Kate Bush', v('3SldDENZ_jU')]],
+  Dev: [['River', 'Joni Mitchell', v('OLHxxBTl71I')], ['Christmas Unicorn', 'Sufjan Stevens', v('kghR_O3-rdY')]],
+  Elle: [['2000 Miles', 'Pretenders', v('AEyGZlBdkaA')], ['Merry Xmas Everybody', 'Slade', v('WM7M7zSMJcw')]],
+  Finn: [['Snoopy\'s Christmas', 'The Royal Guardsmen', v('0-hWZGIWe_U')]],
 };
 
 function must(r, what) {
@@ -88,8 +89,8 @@ function loadDemo() {
   const pick = (spec) => spec.map(([n, i]) => ids[n][i]);
   b.setSetting('phase', 2);
   const knows = {
-    Ana: [['Ben', 0], ['Dev', 0], ['Elle', 0], ['Dev', 2]], Ben: [['Ana', 0], ['Dev', 0], ['Ana', 2]],
-    Cleo: [['Ana', 0], ['Dev', 0], ['Finn', 1], ['Dev', 2]], Dev: [['Ana', 0], ['Elle', 0], ['Finn', 1]],
+    Ana: [['Ben', 0], ['Dev', 0], ['Elle', 0], ['Dev', 1]], Ben: [['Ana', 0], ['Dev', 0], ['Ana', 1]],
+    Cleo: [['Ana', 0], ['Dev', 0], ['Finn', 0], ['Dev', 1]], Dev: [['Ana', 0], ['Elle', 0], ['Finn', 0]],
     Elle: [['Ana', 0], ['Cleo', 0], ['Ben', 1]],
   };
   for (const [who, spec] of Object.entries(knows)) must(b.post({ action: 'check', name: who, known: pick(spec) }), `check ${who}`);
@@ -98,11 +99,11 @@ function loadDemo() {
                 url: v('VVB18xbRMI4') }), 'swap');
   b.setSetting('phase', 4);
   const votes = {
-    Ana: [[['Cleo', 1], 3], [['Finn', 0], 4], [['Dev', 1], 3]],
-    Ben: [[['Ana', 0], 5], [['Finn', 0], 5]],
-    Cleo: [[['Ana', 2], 2], [['Dev', 1], 4], [['Finn', 1], 4]],
-    Dev: [[['Ben', 2], 5], [['Cleo', 1], 5]],
-    Elle: [[['Finn', 1], 5], [['Ben', 2], 3], [['Ana', 0], 2]],
+    Ana: [[['Cleo', 1], 4], [['Finn', 0], 4], [['Cleo', 0], 2]],
+    Ben: [[['Ana', 0], 5], [['Finn', 0], 5], [['Cleo', 0], 3]],
+    Cleo: [[['Ana', 1], 2], [['Dev', 1], 4], [['Finn', 0], 5]],
+    Dev: [[['Ben', 1], 5], [['Cleo', 1], 5], [['Cleo', 0], 3]],
+    Elle: [[['Cleo', 0], 4], [['Ben', 1], 3], [['Ana', 0], 2]],
   };
   // Guesses of who picked each song: about two of every three are right, and Elle skips some.
   const names = Object.keys(DEMO);
@@ -111,7 +112,7 @@ function loadDemo() {
     names.forEach((owner, oi) => {
       if (owner === who) return;
       ids[owner].forEach((id, si) => {
-        if (who === 'Elle' && si === 2) return;
+        if (who === 'Elle' && si === 1) return;
         const guess = names[(oi + ((vi + si) % 3 === 0 ? 1 : 0)) % names.length];
         if (guess !== who) out[id] = guess;
       });
@@ -150,6 +151,12 @@ const server = http.createServer((req, res) => {
   }
   if (p.startsWith('/dev/phase/')) {
     backend.setSetting('phase', p.split('/').pop());
+    res.writeHead(302, { Location: '/' });
+    return res.end();
+  }
+  if (p.startsWith('/dev/reveal/')) {
+    backend.setSetting('phase', 5);
+    backend.setSetting('reveal_step', p.split('/').pop());
     res.writeHead(302, { Location: '/' });
     return res.end();
   }

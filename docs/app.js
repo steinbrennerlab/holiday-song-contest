@@ -210,12 +210,12 @@
     });
   }
 
-  // When someone comes back to the tab, check whether the host has started a new phase.
+  // When someone comes back to the tab, check whether the host has started a new phase or reveal step.
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState !== 'visible' || !state || Date.now() - lastLoad < 30000) return;
     apiGet().then(function (data) {
       lastLoad = Date.now();
-      if (data.phase !== state.phase) load();
+      if (data.phase !== state.phase || data.revealStep !== state.revealStep) load();
     }).catch(function () { /* keep showing the current page */ });
   });
 
@@ -473,7 +473,8 @@
       '<li><b>Swap:</b> if many people already know one of your songs, you can swap it for another song. This is optional.</li>' +
       '<li><b>Listen &amp; vote:</b> everyone listens to the playlist and gives out ' + state.budget + ' points, up to ' +
       state.maxPerSong + ' for each song. You can also guess who picked each song.</li>' +
-      '<li><b>Reveal:</b> we find out who picked each song, who got the most points, and who guessed the most songs right.</li>' +
+      '<li><b>Reveal:</b> we find out who picked each song — the main prize goes to the song with the most points' +
+      (per > 1 ? ', with prizes too for most total points, most divisive song, and best guesser.' : ', with prizes too for most divisive song and best guesser.') + '</li>' +
       '</ol><p class="muted small">Nobody can see who picked a song until the reveal.</p>' +
       entryForm({ button: 'Submit my ' + what }) + '</div>';
     html += '<div class="card"><details class="more" id="change"><summary>Already submitted? Change your ' + what + '</summary>' +
@@ -821,47 +822,295 @@
 
   // ---- Phase 5: reveal -------------------------------------------------------------------
 
-  function viewReveal() {
-    var r = state.results;
-    var songs = r.songs;
-    var players = r.players || [];
-    var html = '';
-    var top = players[0];
-    if (top && top.points > 0) {
-      var winners = players.filter(function (p) { return p.rank === 1; });
-      html += '<div class="card podium"><div class="crown" aria-hidden="true">🏆</div>' +
-        '<h2>' + winners.map(function (p) { return h(p.name); }).join(' &amp; ') + '</h2>' +
-        '<p class="muted">' + (winners.length > 1 ? 'tie for first place with ' : 'wins with ') + plural(top.points, 'point') +
-        (state.perPerson > 1 ? ' in total for their songs' : '') + '</p></div>';
+  function divisiveRow(d) {
+    return '<li><span class="rank r' + d.rank + '">' + d.rank + '</span><div><b>' + h(d.title) + '</b>' +
+      '<div class="small muted">' + (d.artist ? h(d.artist) + ' · ' : '') + 'picked by ' + h(d.submitter) +
+      (d.votes && d.votes.length ? ' · scores: ' + d.votes.join(', ') : '') + '</div></div>' +
+      '<span class="pts"><b>' + Number(d.divisiveness).toFixed(2) + '</b> <span>spread</span></span></li>';
+  }
+
+  function divisiveCard(list) {
+    if (!list || !list.length) return '';
+    var top = list.filter(function (d) { return d.rank <= 5; });
+    if (top.length > 8) top = list.slice(0, 5);
+    var rest = list.slice(top.length);
+    return '<div class="card"><h2>Most divisive songs</h2>' +
+      '<p class="muted small">Songs that split the room — highest spread in points across voters (standard deviation).</p>' +
+      '<ol class="totals">' + top.map(divisiveRow).join('') + '</ol>' +
+      (rest.length ? '<details class="more" style="margin-top:10px"><summary>Show all ' + list.length + ' songs</summary>' +
+        '<ol class="totals">' + rest.map(divisiveRow).join('') + '</ol></details>' : '') + '</div>';
+  }
+
+  var REVEAL_TITLES = ['', 'Best guessers', 'Most divisive songs', 'Player totals', 'Winning song'];
+  var REVEAL_SUBS = ['', 'Reveal 1 of 4', 'Reveal 2 of 4', 'Reveal 3 of 4', 'The grand finale'];
+
+  function showCurtain(step) {
+    var old = $('.curtain');
+    if (old) old.remove();
+    if (step < 1) return;
+    var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var el = document.createElement('div');
+    el.className = 'curtain' + (step >= 4 ? ' grand' : '');
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-modal', 'true');
+    el.setAttribute('aria-label', REVEAL_TITLES[step] || 'Reveal');
+    el.innerHTML = '<div class="curtain-half curtain-l"></div><div class="curtain-half curtain-r"></div>' +
+      '<div class="curtain-crest">' +
+      '<div class="curtain-icon" aria-hidden="true">' + (step >= 4 ? '🏆' : '✦') + '</div>' +
+      '<div class="curtain-sub">' + h(REVEAL_SUBS[step] || '') + '</div>' +
+      '<div class="curtain-label">' + h(REVEAL_TITLES[step] || 'Reveal') + '</div>' +
+      '<button type="button" class="curtain-btn">Open the curtain</button>' +
+      '</div>';
+    document.body.appendChild(el);
+    var btn = $('.curtain-btn', el);
+    btn.focus();
+    function openCurtain() {
+      if (el.classList.contains('open')) return;
+      if (reduced) { el.remove(); return; }
+      el.classList.add('open');
+      setTimeout(function () { if (el.parentNode) el.remove(); }, 1150);
     }
-    if (state.perPerson > 1 && players.length) {
-      html += '<div class="card"><h2>Player totals</h2><ol class="totals">' + players.map(function (p) {
-        return '<li><span class="rank r' + p.rank + '">' + p.rank + '</span><div><b>' + h(p.name) + '</b><div class="small muted">' +
-          p.songs.map(function (s) { return h(s.title) + ' (' + s.points + ')'; }).join(' · ') + '</div></div>' +
+    btn.onclick = openCurtain;
+    el.onclick = function (ev) { if (ev.target !== btn) openCurtain(); };
+  }
+
+  function wireRevealCheck(btn, msgEl, currentStep) {
+    if (!btn) return;
+    btn.onclick = function () {
+      btn.disabled = true;
+      setMsg(msgEl, 'Checking…');
+      apiGet().then(function (data) {
+        lastLoad = Date.now();
+        if (data.phase !== state.phase || data.revealStep !== currentStep) {
+          state = data;
+          drawFrame();
+          var views = { 1: viewSubmit, 2: viewFamiliarity, 3: viewSwap, 4: viewVote, 5: viewReveal };
+          views[state.phase]();
+        } else {
+          setMsg(msgEl, currentStep === 0
+            ? 'Not revealed yet — check again when the host starts the reveal.'
+            : 'Next award is not unlocked yet — check again in a moment.');
+          btn.disabled = false;
+        }
+      }).catch(function (err) {
+        setMsg(msgEl, err.message, 'err');
+        btn.disabled = false;
+      });
+    };
+  }
+
+  function playerTotalsCard(players) {
+    if (!(state.perPerson > 1 && players.length)) return '';
+    return '<div class="card"><h2>Player totals</h2>' +
+      '<p class="muted small">Combined points across each player\'s songs.</p><ol class="totals">' + players.map(function (p) {
+        var sub = p.songs ? '<div class="small muted">' +
+          p.songs.map(function (s) { return h(s.title) + ' (' + s.points + ')'; }).join(' · ') + '</div>' : '';
+        return '<li><span class="rank r' + p.rank + '">' + p.rank + '</span><div><b>' + h(p.name) + '</b>' + sub + '</div>' +
           '<span class="pts"><b>' + p.points + '</b></span></li>';
       }).join('') + '</ol></div>';
+  }
+
+  function guessersCard(guessing) {
+    if (!guessing.length) return '';
+    return '<div class="card"><h2>Best guessers</h2><p class="muted small">How many of the other players\' songs each person matched to the right player.</p>' +
+      '<ol class="totals">' + guessing.map(function (g) {
+        return '<li><span class="rank r' + g.rank + '">' + g.rank + '</span><div><b>' + h(g.name) + '</b><div class="small muted">' +
+          'guessed ' + g.made + ' of ' + plural(g.possible, 'song') + '</div></div>' +
+          '<span class="pts"><b>' + g.right + '</b> <span>right</span></span></li>';
+      }).join('') + '</ol></div>';
+  }
+
+  function viewReveal() {
+    var step = state.revealStep === undefined ? 4 : state.revealStep;
+    if (step === 0) {
+      showCurtain(0);
+      var votersLine = state.votersCount !== undefined
+        ? plural(state.votersCount, 'player') + ' voted. '
+        : '';
+      app.innerHTML = '<div class="card podium"><div class="crown" aria-hidden="true">🥁</div>' +
+        '<p class="podium-label">Voting is closed</p>' +
+        '<h2>Waiting for the live reveal</h2>' +
+        '<p class="muted">' + votersLine + 'Results will unlock here as the host reveals them.</p>' +
+        '<div class="row" style="justify-content:center;margin-top:16px">' +
+        '<button class="primary" type="button" id="reveal-check">Check for reveal</button></div>' +
+        '<p class="msg" id="reveal-msg"></p></div>';
+      wireRevealCheck($('#reveal-check'), $('#reveal-msg'), 0);
+      return;
     }
+
+    var r = state.results || {};
+    var songs = r.songs || [];
+    var players = r.players || [];
+    var divisive = r.divisive || [];
     var guessing = r.guessing || [];
-    if (guessing.length) {
-      html += '<div class="card"><h2>Best guessers</h2><p class="muted small">How many of the other players\' songs each person matched to the right player.</p>' +
-        '<ol class="totals">' + guessing.map(function (g) {
-          return '<li><span class="rank r' + g.rank + '">' + g.rank + '</span><div><b>' + h(g.name) + '</b><div class="small muted">' +
-            'guessed ' + g.made + ' of ' + plural(g.possible, 'song') + '</div></div>' +
-            '<span class="pts"><b>' + g.right + '</b> <span>right</span></span></li>';
-        }).join('') + '</ol></div>';
+
+    if (step < 4) {
+      var stages = ['Best guessers', 'Most divisive', 'Player totals', 'Winning song'];
+      var pills = '<ol class="reveal-steps">' + stages.map(function (label, i) {
+        var n = i + 1;
+        var cls = n < step ? 'done' : n === step ? 'now' : '';
+        return '<li class="' + cls + '">' + (n <= step ? '✓ ' : '') + h(label) + '</li>';
+      }).join('') + '</ol>';
+      var html = '<div class="card podium"><p class="podium-label">Live reveal · ' + step + ' of 4 unlocked</p>' +
+        '<h2>' + h(stages[step - 1]) + '</h2>' + pills +
+        '<div class="row" style="justify-content:center;margin-top:14px">' +
+        '<button class="primary" type="button" id="reveal-check">Reveal next award</button></div>' +
+        '<p class="msg" id="reveal-msg"></p></div>';
+      // Show newest unlocked award at the top so nobody has to scroll past earlier ones.
+      if (step >= 3) html += playerTotalsCard(players);
+      if (step >= 2) html += divisiveCard(divisive);
+      html += guessersCard(guessing) || '<div class="card"><h2>Best guessers</h2><p class="muted small">Nobody entered guesses this round.</p></div>';
+      app.innerHTML = html;
+      wireRevealCheck($('#reveal-check'), $('#reveal-msg'), step);
+      showCurtain(step);
+      return;
     }
-    html += '<div class="card"><div class="row" style="justify-content:space-between"><h2>Song rankings</h2>' +
+
+    var topList = songs.slice(0, Math.min(5, songs.length));
+    var hasTop = topList.length > 0 && topList[0].points > 0;
+    var extras = [];
+    var topPlayer = state.perPerson > 1 && players[0] && players[0].points > 0 ? players[0] : null;
+    if (topPlayer) {
+      var topPlayers = players.filter(function (p) { return p.rank === 1; });
+      extras.push('Most total points: <b>' + topPlayers.map(function (p) { return h(p.name); }).join(' &amp; ') + '</b> (' + plural(topPlayer.points, 'point') + ')');
+    }
+    var topDiv = divisive[0] && divisive[0].divisiveness > 0 ? divisive[0] : null;
+    if (topDiv) {
+      var topDivs = divisive.filter(function (d) { return d.rank === 1; });
+      extras.push('Most divisive: ' + topDivs.map(function (d) { return '<b>' + h(d.title) + '</b>'; }).join(' &amp; ') +
+        ' (' + Number(topDiv.divisiveness).toFixed(2) + ')');
+    }
+    var topGuesser = guessing[0] && guessing[0].right > 0 ? guessing[0] : null;
+    if (topGuesser) {
+      var topGuessers = guessing.filter(function (g) { return g.rank === 1; });
+      extras.push('Best guesser: <b>' + topGuessers.map(function (g) { return h(g.name); }).join(' &amp; ') + '</b> (' + topGuesser.right + ' right)');
+    }
+
+    var restHtml = '<div class="card"><div class="row" style="justify-content:space-between"><h2>Song rankings</h2>' +
       '<button class="ghost" id="csv">Download CSV</button></div>' +
       '<p class="muted small">' + plural(r.voters.length, 'player') + ' voted, and ' + plural(r.checkers, 'player') +
       ' said which songs they knew.</p>' + listenBar(songs) + '<div style="margin-top:12px">' +
-      songs.map(resultRow).join('') + '</div></div>';
-    app.innerHTML = html;
+      songs.map(resultRow).join('') + '</div></div>' +
+      playerTotalsCard(players) + divisiveCard(divisive) + guessersCard(guessing);
+
+    if (!hasTop) {
+      app.innerHTML = restHtml;
+      $('#csv').onclick = function () { downloadCsv(songs, players); };
+      showCurtain(4);
+      return;
+    }
+
+    // Visual stepped podium order (Olympic layout: 4, 2, 1, 3, 5 — filtered to topList.length)
+    var podiumOrder = [3, 1, 0, 2, 4].filter(function (idx) { return idx < topList.length; });
+    var revealedCount = 0; // counts up from 0..topList.length, revealing index topList.length - 1 down to 0
+
+    function supportersHtml(s) {
+      var list = s.supporters || [];
+      if (!list.length) return '<div class="small muted">No votes yet.</div>';
+      return '<div class="supporters"><span class="sup-label">Supported by</span>' +
+        list.map(function (v) {
+          return '<span class="sup-chip"><b>' + h(v.name) + '</b> <i>+' + v.points + '</i></span>';
+        }).join('') + '</div>';
+    }
+
+    function podiumCardHtml(s, isNewest) {
+      var isWinner = s.rank === 1;
+      return '<article class="podium-entry' + (isWinner ? ' is-winner' : '') + (isNewest ? ' pop-in' : '') + '">' +
+        '<div class="podium-entry-head">' +
+          '<div class="rank r' + s.rank + '">' + (isWinner ? '🏆' : '#' + s.rank) + '</div>' +
+          thumb(s.video, s.url) +
+          '<div class="podium-entry-meta">' +
+            '<div class="t">' + h(s.title) + '</div>' +
+            '<div class="a">' + h(s.artist) + '</div>' +
+            '<div class="who">picked by <b>' + h(s.submitter) + '</b></div>' +
+          '</div>' +
+          '<div class="pts"><b>' + s.points + '</b> <span>' + (s.points === 1 ? 'point' : 'points') +
+            ' from ' + plural(s.voters, 'voter') + '</span></div>' +
+        '</div>' +
+        supportersHtml(s) +
+      '</article>';
+    }
+
+    function renderPodium() {
+      var done = revealedCount >= topList.length;
+      var nextIdx = topList.length - 1 - revealedCount;
+      var nextPos = nextIdx + 1;
+      var headerTitle = done
+        ? (topList.filter(function (s) { return s.rank === 1; }).length > 1 ? 'Winning songs!' : 'The Top ' + topList.length + ' Podium')
+        : 'Top ' + topList.length + ' Countdown';
+
+      var pedestals = '<div class="pedestals" aria-label="Top ' + topList.length + ' podium">' +
+        podiumOrder.map(function (idx) {
+          var s = topList[idx];
+          var isRevealed = idx >= topList.length - revealedCount;
+          var pos = idx + 1;
+          var rankNum = isRevealed ? s.rank : pos;
+          var cap = isRevealed
+            ? '<div class="ped-cap">' +
+                '<div class="ped-thumb" style="background-image:url(https://i.ytimg.com/vi/' + h(s.video) + '/mqdefault.jpg)"></div>' +
+                '<div class="ped-title">' + h(s.title) + '</div>' +
+                '<div class="ped-who">' + h(s.submitter) + ' · <b>' + s.points + '</b></div>' +
+              '</div>'
+            : '<div class="ped-cap locked"><span class="ped-q">?</span></div>';
+          return '<div class="ped p' + pos + (isRevealed ? ' lit' : '') + '">' + cap +
+            '<div class="ped-block"><span class="ped-num">' + (isRevealed && rankNum === 1 ? '🏆' : '#' + rankNum) + '</span></div></div>';
+        }).join('') + '</div>';
+
+      var controls = done
+        ? (extras.length ? '<p class="podium-extras small muted">' + extras.join(' · ') + '</p>' : '')
+        : '<div class="row podium-actions">' +
+            '<button type="button" class="' + (nextPos === 1 ? 'btn-gold' : 'primary') + '" id="podium-next">' +
+              (nextPos === 1 ? '🏆 Reveal #1 — Winning song!' : 'Reveal #' + nextPos) +
+            '</button>' +
+            '<button type="button" class="linkish small" id="podium-all">Reveal all</button>' +
+          '</div>';
+
+      var entries = [];
+      for (var k = revealedCount - 1; k >= 0; k--) {
+        var idx = topList.length - 1 - k;
+        entries.push(podiumCardHtml(topList[idx], k === revealedCount - 1));
+      }
+
+      $('#podium-card').innerHTML =
+        '<p class="podium-label">' + (done ? 'Main prize · Top ' + topList.length : 'Click to unveil #' + topList.length + ' to #1') + '</p>' +
+        '<h2>' + h(headerTitle) + '</h2>' +
+        pedestals + controls +
+        (entries.length ? '<div class="podium-feed">' + entries.join('') + '</div>' : '');
+
+      var fullWrap = $('#full-results');
+      fullWrap.hidden = !done;
+
+      var nextBtn = $('#podium-next');
+      if (nextBtn) {
+        nextBtn.onclick = function () {
+          revealedCount++;
+          renderPodium();
+        };
+      }
+      var allBtn = $('#podium-all');
+      if (allBtn) {
+        allBtn.onclick = function () {
+          revealedCount = topList.length;
+          renderPodium();
+        };
+      }
+    }
+
+    app.innerHTML = '<div class="card podium" id="podium-card"></div><div id="full-results" hidden>' + restHtml + '</div>';
+    renderPodium();
     $('#csv').onclick = function () { downloadCsv(songs, players); };
+    showCurtain(4);
   }
 
   function resultRow(s) {
     var of = state.results.checkers;
-    var body = s.swapped
+    var body = '';
+    if (s.supporters && s.supporters.length) {
+      body += '<div class="muted">Votes: ' + s.supporters.map(function (v) {
+        return h(v.name) + ' (+' + v.points + ')';
+      }).join(', ') + '.</div>';
+    }
+    body += s.swapped
       ? '<div>This song was swapped in. The original song was <span class="was">' + h(s.orig.title) + ' by ' + h(s.orig.artist) +
         '</span>, which ' + s.known + ' of ' + of + ' players already knew.</div>'
       : '<div class="muted">Known by ' + s.known + ' of ' + of + ' players' +
@@ -886,13 +1135,14 @@
   function downloadCsv(songs, players) {
     var totals = {};
     players.forEach(function (p) { totals[p.name] = p; });
-    var cols = ['rank', 'points', 'voters', 'song_number', 'title', 'artist', 'youtube_url', 'submitter',
+    var cols = ['rank', 'points', 'voters', 'supporters', 'divisiveness', 'vote_scores', 'song_number', 'title', 'artist', 'youtube_url', 'submitter',
       'submitter_total', 'submitter_rank', 'swapped', 'original_title', 'original_artist', 'original_url',
       'known_by_count', 'familiarity_checkers', 'known_by', 'self_points_dropped',
       'guessers', 'guessed_right', 'guessed_right_by', 'most_common_guess', 'all_guesses'];
     var rows = songs.map(function (s) {
       var t = totals[s.submitter] || {};
-      return [s.rank, s.points, s.voters, s.n, s.title, s.artist, s.url, s.submitter, t.points, t.rank,
+      var sup = (s.supporters || []).map(function (v) { return v.name + ': ' + v.points; }).join('; ');
+      return [s.rank, s.points, s.voters, sup, s.divisiveness !== undefined ? s.divisiveness : '', (s.votes || []).join(' '), s.n, s.title, s.artist, s.url, s.submitter, t.points, t.rank,
         s.swapped ? 'yes' : 'no', s.orig.title, s.orig.artist, s.orig.url, s.known, state.results.checkers,
         (s.knownBy || []).join('; '), s.selfPointsDropped,
         s.guessers || 0, s.guessedRight || 0, (s.guessedRightBy || []).join('; '),
