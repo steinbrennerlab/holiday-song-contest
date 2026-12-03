@@ -26,6 +26,7 @@
 
   var state = null;
   var lastLoad = 0;
+  var currentSwapEntry = null;
 
   // ---- Small helpers -------------------------------------------------------------------
 
@@ -48,8 +49,37 @@
     },
     set: function (k, v) {
       try { localStorage.setItem(store.key(k), JSON.stringify(v)); } catch (e) { /* private mode */ }
+    },
+    remove: function (k) {
+      try { localStorage.removeItem(store.key(k)); } catch (e) { /* private mode */ }
     }
   };
+
+  function getCachedState() {
+    var c = store.get('state', null);
+    return c && c.ok && c.phase >= 1 && c.phase <= 5 ? c : null;
+  }
+
+  function saveCachedState(data) {
+    if (data && data.ok) store.set('state', data);
+  }
+
+  function getCachedEntry(name, phase) {
+    var key = normName(name);
+    if (!key) return null;
+    var c = store.get('entry', null);
+    return c && c.key === key && c.phase === phase && c.entry ? c.entry : null;
+  }
+
+  function saveCachedEntry(name, phase, entry) {
+    var key = normName(name);
+    if (!key || !entry) {
+      var cur = store.get('entry', null);
+      if (cur && (!key || cur.key === key)) store.remove('entry');
+      return;
+    }
+    store.set('entry', { key: key, phase: phase, entry: entry });
+  }
 
   function videoId(url) {
     var s = String(url || '').trim();
@@ -81,7 +111,15 @@
 
   // ---- Backend -------------------------------------------------------------------------
 
+  var prefetch = window.__CONTEST_PREFETCH;
+  if (prefetch && prefetch.api !== API) prefetch = null;
+
   function apiGet() {
+    if (prefetch && prefetch.state) {
+      var p = prefetch.state;
+      delete prefetch.state;
+      return p.then(readJson);
+    }
     return fetch(API + (API.indexOf('?') >= 0 ? '&' : '?') + 'action=state', { redirect: 'follow' })
       .then(readJson);
   }
@@ -119,12 +157,27 @@
 
   /** A player's entry ({name, per, songs}) for a name, or null if that name has no songs. */
   var lookups = {};
+  if (prefetch && prefetch.lookup && prefetch.lookupName) {
+    (function (name, req) {
+      var pk = normName(name);
+      delete prefetch.lookup;
+      if (!pk) return;
+      lookups[pk] = req.then(readJson).then(function (d) {
+        saveCachedEntry(name, d.phase, d.entry);
+        return d.entry;
+      }).catch(function () { delete lookups[pk]; return null; });
+    })(prefetch.lookupName, prefetch.lookup);
+  }
+
   function findEntry(name) {
     var key = normName(name);
     if (!key) return Promise.resolve(null);
     if (!lookups[key]) {
       lookups[key] = apiPost({ action: 'lookup', name: name })
-        .then(function (d) { return d.entry; })
+        .then(function (d) {
+          saveCachedEntry(name, d.phase, d.entry);
+          return d.entry;
+        })
         .catch(function () { delete lookups[key]; return null; });
     }
     return lookups[key];
@@ -148,7 +201,14 @@
     function run() {
       var mySeq = ++seq;
       var name = input.value.trim();
-      findEntry(name).then(function (e) { if (mySeq === seq) onEntry(e, name); });
+      var cached = state ? getCachedEntry(name, state.phase) : null;
+      var cachedJson = cached ? JSON.stringify(cached) : null;
+      if (cached) onEntry(cached, name);
+      findEntry(name).then(function (e) {
+        if (mySeq !== seq) return;
+        if (cachedJson && e && JSON.stringify(e) === cachedJson) return;
+        onEntry(e, name);
+      });
     }
     input.addEventListener('change', run);
     if (input.value.trim()) run();
@@ -190,33 +250,124 @@
     }).join('');
   }
 
-  function load() {
+  function drawView() {
+    drawFrame();
+    var views = { 1: viewSubmit, 2: viewFamiliarity, 3: viewSwap, 4: viewVote, 5: viewReveal };
+    views[state.phase]();
+  }
+
+  function sameJson(a, b) {
+    return JSON.stringify(a) === JSON.stringify(b);
+  }
+
+  function applyFreshState(data) {
+    saveCachedState(data);
+    lastLoad = Date.now();
+    if (!state) {
+      state = data;
+      drawView();
+      return;
+    }
+    if (sameJson(data, state)) return;
+    var prev = state;
+    state = data;
+    if (prev.phase !== data.phase || prev.revealStep !== data.revealStep) {
+      lookups = {};
+      drawView();
+      return;
+    }
+    drawFrame();
+    if (data.phase === 1) {
+      var rulesChanged = prev.perPerson !== data.perPerson || prev.budget !== data.budget || prev.maxPerSong !== data.maxPerSong;
+      var activeForm = $('#submit-card .entry-form');
+      var typing = activeForm && activeForm.contains(document.activeElement);
+      var editorOpen = $('#change') && $('#change').open;
+      if (rulesChanged && !typing && !editorOpen) {
+        viewSubmit();
+      } else {
+        updateSubmitters();
+      }
+      return;
+    }
+    if (data.phase === 2) {
+      if (sameJson(prev.songs, data.songs)) {
+        var lw2 = $('#listen-wrap');
+        if (lw2) lw2.innerHTML = listenBar(state.songs);
+        var pw2 = $('#players-wrap');
+        if (pw2) pw2.innerHTML = namesList('Players (' + state.checkedIn.length + ' of ' + state.players.length + ' have saved their list)',
+          state.players, state.checkedIn);
+      } else {
+        viewFamiliarity();
+      }
+      return;
+    }
+    if (data.phase === 3) {
+      if (!$('.swap-form:not([hidden])')) {
+        var checkNote = $('#fam-checkers');
+        if (checkNote) {
+          checkNote.textContent = plural(state.checkers, 'player') +
+            ' said which songs they knew. When players ticked their own songs, those ticks were not counted.';
+        }
+        drawFamList(currentSwapEntry);
+      }
+      return;
+    }
+    if (data.phase === 4) {
+      if (sameJson(prev.songs, data.songs) && prev.budget === data.budget && prev.maxPerSong === data.maxPerSong &&
+          sameJson(prev.players, data.players)) {
+        var lw4 = $('#listen-wrap');
+        if (lw4) lw4.innerHTML = listenBar(state.songs);
+        var pw4 = $('#players-wrap');
+        if (pw4) pw4.innerHTML = namesList('Players (' + state.voted.length + ' of ' + state.players.length + ' have voted)',
+          state.players, state.voted);
+      } else {
+        viewVote();
+      }
+      return;
+    }
+    if (data.phase === 5 && data.revealStep === 0) {
+      viewReveal();
+    }
+  }
+
+  function load(opts) {
+    opts = opts || {};
     if (!API) {
       app.innerHTML = '<div class="card"><h2>Almost ready</h2><p>This site is not connected to a backend yet. ' +
         'Put the Apps Script web app URL in <code>docs/config.js</code> (see the README).</p></div>';
       return;
     }
-    lookups = {};
+    if (!opts.initial) lookups = {};
+    var usedCache = false;
+    if (opts.initial) {
+      var cached = getCachedState();
+      if (cached) {
+        state = cached;
+        drawView();
+        usedCache = true;
+      }
+    }
     apiGet().then(function (data) {
-      state = data;
-      lastLoad = Date.now();
-      drawFrame();
-      var views = { 1: viewSubmit, 2: viewFamiliarity, 3: viewSwap, 4: viewVote, 5: viewReveal };
-      views[state.phase]();
+      if (usedCache) {
+        applyFreshState(data);
+      } else {
+        saveCachedState(data);
+        state = data;
+        lastLoad = Date.now();
+        drawView();
+      }
     }).catch(function (err) {
+      if (usedCache) return;
       app.innerHTML = '<div class="card"><h2>Could not reach the contest</h2><p class="msg err">' +
         h(err.message) + '</p><button class="ghost" id="retry">Try again</button></div>';
-      $('#retry').onclick = load;
+      $('#retry').onclick = function () { load(); };
     });
   }
 
   // When someone comes back to the tab, check whether the host has started a new phase or reveal step.
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState !== 'visible' || !state || Date.now() - lastLoad < 30000) return;
-    apiGet().then(function (data) {
-      lastLoad = Date.now();
-      if (data.phase !== state.phase || data.revealStep !== state.revealStep) load();
-    }).catch(function () { /* keep showing the current page */ });
+    apiGet().then(applyFreshState).catch(function () { /* keep showing the current page */ });
   });
 
   // ---- Shared pieces -------------------------------------------------------------------
@@ -302,6 +453,7 @@
     var lastQuery = '';
     var seq = 0;
     var LINK_BUTTON = '<button type="button" class="linkish small" data-link>Paste a link instead</button>';
+    el._pendingSearch = null;
 
     function queryKey() { return normName(title.value) + '|' + normName(artist.value); }
 
@@ -314,31 +466,52 @@
         LINK_BUTTON + '</div></div>';
     }
 
+    el._syncBeforeSubmit = function () {
+      if (!linkField.hidden || el._pendingSearch) return;
+      if (queryKey() !== lastQuery) {
+        video.value = '';
+        lastQuery = '';
+        match.innerHTML = '';
+      }
+    };
+
     function search() {
       if (!linkField.hidden) return; // the player is giving a link instead
       var t = title.value.trim();
       var a = artist.value.trim();
       if (!t || !a) return;
       if (queryKey() === lastQuery) return;
+      var form = el.closest('form');
+      if (form && form._submitting) {
+        // The player clicked Save directly from this field: let the save request handle YouTube lookup once.
+        video.value = '';
+        lastQuery = '';
+        match.innerHTML = '';
+        return;
+      }
       lastQuery = queryKey();
       var mySeq = ++seq;
       video.value = '';
       match.innerHTML = '<span class="small muted">Looking for this song on YouTube…</span>';
-      findSong(t, a).then(function (list) {
+      var req = findSong(t, a).then(function (list) {
         if (mySeq !== seq) return;
+        el._pendingSearch = null;
         results = list;
         index = 0;
         if (list.length) showPick();
         else match.innerHTML = '<span class="small msg err">We could not find this song on YouTube. Check the title and artist, or paste a link.</span> ' + LINK_BUTTON;
       }).catch(function (err) {
         if (mySeq !== seq) return;
+        el._pendingSearch = null;
         lastQuery = '';
         match.innerHTML = '<span class="small msg err">' + h(err.message) + '</span> ' + LINK_BUTTON;
       });
+      el._pendingSearch = req;
     }
 
     function useLink() {
       linkField.hidden = false;
+      el._pendingSearch = null;
       video.value = '';
       match.innerHTML = '<button type="button" class="linkish small" data-search>Search YouTube instead</button>';
       url.focus();
@@ -397,6 +570,36 @@
     }
   }
 
+  /** Prevents blur-on-Save from firing a duplicate YouTube search, and waits for any search already in flight. */
+  function wireSlotFormSubmit(form, btn, msgEl, onReady) {
+    var timer = null;
+    function markSubmitting() {
+      form._submitting = true;
+      clearTimeout(timer);
+      timer = setTimeout(function () { form._submitting = false; }, 400);
+    }
+    if (btn) btn.addEventListener('pointerdown', markSubmitting);
+    form.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' && ev.target && ev.target.tagName === 'INPUT') markSubmitting();
+    });
+    form.onsubmit = function (ev) {
+      ev.preventDefault();
+      var slots = $$('.slot', form);
+      var pending = slots.map(function (el) { return el._pendingSearch; }).filter(Boolean);
+      function finish() {
+        slots.forEach(function (el) { if (el._syncBeforeSubmit) el._syncBeforeSubmit(); });
+        onReady();
+      }
+      if (!pending.length) {
+        finish();
+        return;
+      }
+      if (btn) btn.disabled = true;
+      if (msgEl) setMsg(msgEl, 'Saving…');
+      Promise.all(pending).then(finish, finish);
+    };
+  }
+
   function oembed(id) {
     var watch = encodeURIComponent('https://www.youtube.com/watch?v=' + id);
     function get(u) {
@@ -444,13 +647,13 @@
         setMsg(nameMsg, taken ? 'Someone has already entered songs as "' + input.value.trim() + '". If they are ' +
           'yours, use "Change your songs" below. If not, add your last initial or choose another nickname.' : '', 'err');
       };
+      form._checkName = check;
       input.addEventListener('input', check);
       check();
     }
-    form.onsubmit = function (ev) {
-      ev.preventDefault();
+    wireSlotFormSubmit(form, $('button[type=submit]', form), formMsg(form), function () {
       onSubmit({ name: form.elements.player.value, songs: $$('.slot', form).map(readSlot) });
-    };
+    });
   }
 
   function countText(count, per) {
@@ -459,6 +662,39 @@
   }
 
   // ---- Phase 1: submit -------------------------------------------------------------------
+
+  function submittersHtml() {
+    var per = state.perPerson;
+    var subs = state.submitters || [];
+    return '<p class="muted small">' + (state.songCount ? plural(state.songCount, 'song') + ' from ' +
+      plural(subs.length, 'player') + ' so far.' : 'No songs yet. Be the first!') + '</p>' +
+      namesList('Submitted so far', subs.map(function (s) {
+        return { name: s.name, note: s.count < per ? s.count + ' of ' + per : '' };
+      }));
+  }
+
+  function updateSubmitters() {
+    var wrap = $('#submitters-wrap');
+    if (wrap) wrap.innerHTML = submittersHtml();
+    var form = $('#submit-card .entry-form[data-new]');
+    if (form && form._checkName) form._checkName();
+  }
+
+  function upsertSubmitterState(oldName, newName, newCount) {
+    var subs = (state.submitters || []).slice();
+    var oldKey = normName(oldName);
+    var oldCount = 0;
+    subs = subs.filter(function (s) {
+      if (oldKey && normName(s.name) === oldKey) { oldCount = s.count; return false; }
+      return true;
+    });
+    subs.push({ name: newName, count: newCount });
+    subs.sort(function (a, b) { return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1; });
+    state.submitters = subs;
+    state.songCount = Math.max(0, (state.songCount || 0) - oldCount + newCount);
+    saveCachedState(state);
+    updateSubmitters();
+  }
 
   function viewSubmit() {
     var per = state.perPerson;
@@ -481,12 +717,7 @@
       '<div class="row"><input type="text" id="find-name" class="grow" placeholder="Your nickname" autocomplete="nickname" style="max-width:260px" value="' +
       h(store.get('name', '')) + '"><button class="ghost" id="find-go">Find my ' + what + '</button></div>' +
       '<p class="msg" id="find-msg"></p><div id="edit-area"></div></details></div>';
-    var subs = state.submitters || [];
-    html += '<p class="muted small">' + (state.songCount ? plural(state.songCount, 'song') + ' from ' +
-      plural(subs.length, 'player') + ' so far.' : 'No songs yet. Be the first!') + '</p>';
-    html += namesList('Submitted so far', subs.map(function (s) {
-      return { name: s.name, note: s.count < per ? s.count + ' of ' + per : '' };
-    }));
+    html += '<div id="submitters-wrap">' + submittersHtml() + '</div>';
     app.innerHTML = html;
 
     var form = $('#submit-card .entry-form');
@@ -494,12 +725,26 @@
       act($('button[type=submit]', form), formMsg(form), { action: 'submit', name: entry.name, songs: entry.songs }, function (data) {
         store.set('name', data.name);
         lookups = {};
+        store.remove('entry');
+        upsertSubmitterState('', data.name, data.count);
+        var findInput = $('#find-name');
+        if (findInput) findInput.value = data.name;
         $('#submit-card').innerHTML = '<h2>Thanks, ' + h(data.name) + '!</h2><p>' + countText(data.count, data.per) + ' ' +
           (data.count >= data.per ? 'To change any of them before submissions close' : 'To add the rest before submissions close') +
           ', open <b>Change your ' + what + '</b> below and enter your nickname. Use the same nickname in the later rounds too.</p>' +
           '<button class="ghost" id="done">Done</button>';
-        $('#done').onclick = load;
+        $('#done').onclick = function () {
+          viewSubmit();
+          apiGet().then(applyFreshState).catch(function () {});
+        };
       });
+    });
+
+    var changeDetails = $('#change');
+    changeDetails.addEventListener('toggle', function () {
+      if (!changeDetails.open) return;
+      var n = $('#find-name').value.trim();
+      if (n) findEntry(n);
     });
 
     $('#find-go').onclick = function () {
@@ -511,7 +756,6 @@
   function openEditor(name, area, button, msgEl) {
     button.disabled = true;
     setMsg(msgEl, 'Looking it up…');
-    lookups = {};
     findEntry(name).then(function (entry) {
       if (!entry) {
         area.innerHTML = '';
@@ -523,11 +767,14 @@
         (state.perPerson > 1 ? '<p class="muted small">To remove a song, clear its title and artist.</p>' : '') + '</div>';
       var form = $('.entry-form', area);
       wireEntryForm(form, function (edited) {
+        var oldName = entry.name;
         act($('button[type=submit]', form), formMsg(form),
-          { action: 'edit', name: entry.name, newName: edited.name, songs: edited.songs }, function (data) {
+          { action: 'edit', name: oldName, newName: edited.name, songs: edited.songs }, function (data) {
             entry.name = data.name;
             store.set('name', data.name);
             lookups = {};
+            store.remove('entry');
+            upsertSubmitterState(oldName, data.name, data.count);
             setMsg(formMsg(form), 'Your changes are saved. ' + countText(data.count, data.per), 'ok');
           });
       });
@@ -536,11 +783,19 @@
 
   // ---- Phase 2: songs we know ------------------------------------------------------------
 
+  function markNameInList(list, name) {
+    var key = normName(name);
+    if (!key) return list;
+    if (list.some(function (n) { return normName(n) === key; })) return list;
+    return list.concat([name]).sort(function (a, b) { return a.toLowerCase() < b.toLowerCase() ? -1 : 1; });
+  }
+
   function viewFamiliarity() {
     var ticked = store.get('known', []);
+    var myCanonicalName = '';
     var html = '<div class="card"><h2>Which of these songs do you already know?</h2>' +
       '<p>Listen to the list and tick every song that you already know. In the next round, each player will see how many ' +
-      'people knew their songs, and they can swap a song that was too well known.</p>' + listenBar(state.songs) + '</div>';
+      'people knew their songs, and they can swap a song that was too well known.</p><div id="listen-wrap">' + listenBar(state.songs) + '</div></div>';
     html += '<div class="card"><form id="known-form">' + nameField('who') +
       '<ul class="songs">' + state.songs.map(function (s) {
         return '<li data-id="' + h(s.id) + '"><label class="song check"><input type="checkbox" class="tick" value="' + h(s.id) + '"' +
@@ -549,8 +804,8 @@
       }).join('') + '</ul>' +
       '<div class="row" style="margin-top:12px"><button class="primary" type="submit">Save my list</button>' +
       '<span class="muted small" id="known-count"></span></div><p class="msg"></p></form></div>';
-    html += namesList('Players (' + state.checkedIn.length + ' of ' + state.players.length + ' have saved their list)',
-      state.players, state.checkedIn);
+    html += '<div id="players-wrap">' + namesList('Players (' + state.checkedIn.length + ' of ' + state.players.length + ' have saved their list)',
+      state.players, state.checkedIn) + '</div>';
     app.innerHTML = html;
 
     var form = $('#known-form');
@@ -563,6 +818,7 @@
     count();
     // A player's own songs can't be ticked, and a name that has no songs gets a warning.
     watchName($('#who'), function (entry, name) {
+      myCanonicalName = entry ? entry.name : '';
       var ids = idsOf(entry);
       tagMine(form, ids);
       $$('.tick', form).forEach(function (b) {
@@ -577,8 +833,14 @@
       var name = $('#who').value.trim();
       var known = $$('.tick:checked', form).map(function (b) { return b.value; });
       act($('button[type=submit]', form), bottomMsg, { action: 'check', name: name, known: known }, function (data) {
-        store.set('name', name);
+        var displayName = myCanonicalName || name;
+        store.set('name', displayName);
         store.set('known', known);
+        state.checkedIn = markNameInList(state.checkedIn || [], displayName);
+        saveCachedState(state);
+        var pw = $('#players-wrap');
+        if (pw) pw.innerHTML = namesList('Players (' + state.checkedIn.length + ' of ' + state.players.length + ' have saved their list)',
+          state.players, state.checkedIn);
         setMsg(bottomMsg, 'Your list is saved (' + plural(data.count, 'song') + '). You can change it until the next round starts.', 'ok');
       });
     };
@@ -596,6 +858,7 @@
   // their songs in the list and puts the swap buttons on those songs.
 
   function viewSwap() {
+    currentSwapEntry = null;
     var name = store.get('name', '');
     var html = '<div class="card"><h2>Swap a song <span class="muted">(optional)</span></h2>' +
       '<p>The list below shows how many players knew each song. If you are happy with your songs, you don\'t need to do ' +
@@ -605,7 +868,7 @@
       '<input type="text" id="find-name" autocomplete="nickname" style="max-width:260px" value="' + h(name) + '">' +
       '<button class="ghost" id="find-go" type="button">Show my songs</button></span></label>' +
       '<p class="msg" id="find-msg"></p></div>';
-    html += '<div class="card"><h2>How well known was each song?</h2><p>' + plural(state.checkers, 'player') +
+    html += '<div class="card"><h2>How well known was each song?</h2><p id="fam-checkers">' + plural(state.checkers, 'player') +
       ' said which songs they knew. When players ticked their own songs, those ticks were not counted.</p>' +
       '<ul class="songs" id="fam-list"></ul></div>';
     app.innerHTML = html;
@@ -617,25 +880,76 @@
     if (name) openSwap(name, false);
   }
 
-  /** If loud is true, say so when the name has no songs. (It is false when the page quietly tries the remembered name.) */
-  function openSwap(name, loud) {
+  function applySwapEntry(entry, name, loud) {
     var msg = $('#find-msg');
-    if (loud) setMsg(msg, 'Looking it up…');
-    lookups = {};
+    currentSwapEntry = entry;
+    drawFamList(entry);
+    if (!entry) {
+      if (loud) setMsg(msg, name ? 'No songs are entered under "' + name + '". Use the nickname that you submitted with.' : 'Enter your nickname.', 'err');
+      else setMsg(msg, '');
+      return;
+    }
+    store.set('name', entry.name);
+    var numbers = entry.songs.map(function (s) { return s.n; })
+      .sort(function (a, b) { return a - b; })
+      .map(function (n) { return '#' + n; });
+    var list = numbers.length > 1 ? numbers.slice(0, -1).join(', ') + ' and ' + numbers[numbers.length - 1] : numbers[0];
+    setMsg(msg, 'Your songs are highlighted in the list below: ' + list + '.', 'ok');
+  }
+
+  /** If loud is true, say so when the name has no songs. (It is false when the page quietly tries the remembered name.) */
+  var swapSeq = 0;
+  function openSwap(name, loud) {
+    var mySeq = ++swapSeq;
+    var msg = $('#find-msg');
+    var cached = !loud && state ? getCachedEntry(name, state.phase) : null;
+    var cachedJson = cached ? JSON.stringify(cached) : null;
+    if (cached) applySwapEntry(cached, name, false);
+    else if (loud) setMsg(msg, 'Looking it up…');
     findEntry(name).then(function (entry) {
-      drawFamList(entry);
-      if (!entry) {
-        if (loud) setMsg(msg, name ? 'No songs are entered under "' + name + '". Use the nickname that you submitted with.' : 'Enter your nickname.', 'err');
-        else setMsg(msg, '');
+      if (mySeq !== swapSeq) return;
+      if (cachedJson && entry && JSON.stringify(entry) === cachedJson) return;
+      if (cachedJson && $('.swap-form:not([hidden])')) {
+        currentSwapEntry = entry;
         return;
       }
-      store.set('name', entry.name);
-      var numbers = entry.songs.map(function (s) { return s.n; })
-        .sort(function (a, b) { return a - b; })
-        .map(function (n) { return '#' + n; });
-      var list = numbers.length > 1 ? numbers.slice(0, -1).join(', ') + ' and ' + numbers[numbers.length - 1] : numbers[0];
-      setMsg(msg, 'Your songs are highlighted in the list below: ' + list + '.', 'ok');
+      applySwapEntry(entry, name, loud);
     });
+  }
+
+  function applySwappedSong(entry, swapped) {
+    if (!swapped) { load(); return; }
+    (state.songs || []).forEach(function (item) {
+      if (item.id !== swapped.id) return;
+      item.title = swapped.title;
+      item.artist = swapped.artist;
+      item.url = swapped.url;
+      item.video = swapped.video;
+      if (swapped.swapped) {
+        item.swapped = true;
+        item.orig = swapped.orig;
+      } else {
+        delete item.swapped;
+        delete item.orig;
+      }
+    });
+    if (entry && entry.songs) {
+      entry.songs.forEach(function (item) {
+        if (item.id !== swapped.id) return;
+        item.title = swapped.title;
+        item.artist = swapped.artist;
+        item.url = swapped.url;
+        item.video = swapped.video;
+        item.swapped = !!swapped.swapped;
+        item.orig = swapped.orig;
+      });
+      var key = normName(entry.name);
+      lookups[key] = Promise.resolve(entry);
+      saveCachedEntry(entry.name, state.phase, entry);
+    }
+    saveCachedState(state);
+    currentSwapEntry = entry;
+    drawFamList(entry);
   }
 
   /** Draws the list of songs. entry is the player whose songs get highlighted and swap buttons, or null. */
@@ -644,6 +958,7 @@
     var mine = {};
     if (entry) entry.songs.forEach(function (s) { mine[s.id] = s; });
     var list = $('#fam-list');
+    if (!list) return;
     list.innerHTML = state.songs.map(function (s) {
       var own = mine[s.id];
       var shown = s.swapped ? s.orig : s;
@@ -670,20 +985,20 @@
       wireSlot($('.slot', form));
       $('[data-open]', li).onclick = function () { form.hidden = false; $('[data-f=title]', form).focus(); };
       $('[data-cancel]', li).onclick = function () { form.hidden = true; setMsg(msg, ''); };
-      form.onsubmit = function (ev) {
-        ev.preventDefault();
+      var submitBtn = $('button[type=submit]', form);
+      wireSlotFormSubmit(form, submitBtn, msg, function () {
         var body = readSlot($('.slot', form));
         body.action = 'swap';
         body.name = entry.name;
         body.id = s.id;
-        act($('button[type=submit]', form), msg, body, function () { load(); });
-      };
+        act(submitBtn, msg, body, function (data) { applySwappedSong(entry, data.song); });
+      });
       var undo = $('[data-undo]', li);
       if (undo) {
         undo.onclick = function () {
           form.hidden = false;
           act(undo, msg, { action: 'swap', name: entry.name, id: s.id, video: s.orig.video, title: s.orig.title, artist: s.orig.artist },
-            function () { load(); });
+            function (data) { applySwappedSong(entry, data.song); });
         };
       }
     });
@@ -706,10 +1021,11 @@
     });
 
     var html = '<div class="card"><h2>Listen &amp; vote</h2><ul class="rules">' +
-      '<li>You have <b>' + plural(budget, 'point') + '</b> to give out, and you can give at most <b>' + maxPer + '</b> to any one song.</li>' +
+      '<li>You have <b>' + plural(budget, 'point') + '</b> to give out, and you can give at most ' +
+      '<b>' + maxPer + '</b> to any one song.</li>' +
       '<li>For each song, you can also guess who picked it. Each player picked ' + plural(state.perPerson, 'song') +
       '. At the reveal, we find out who guessed the most songs right.</li>' +
-      '<li>If you vote again, your new votes and guesses replace the old ones.</li></ul>' + listenBar(state.songs) + '</div>';
+      '<li>If you vote again, your new votes and guesses replace the old ones.</li></ul><div id="listen-wrap">' + listenBar(state.songs) + '</div></div>';
     var options = '<option value="">Not sure</option>' + state.players.map(function (p) {
       return '<option value="' + h(p) + '">' + h(p) + '</option>';
     }).join('');
@@ -725,7 +1041,7 @@
       '<div class="dock"><div class="grow"><div class="small"><b id="left"></b> <span class="muted" id="guessed"></span></div>' +
       '<div class="pips" id="pips"></div></div>' +
       '<button class="primary" type="submit">Save my votes</button><p class="msg" style="flex-basis:100%;margin:0"></p></div></form>';
-    html += namesList('Players (' + state.voted.length + ' of ' + state.players.length + ' have voted)', state.players, state.voted);
+    html += '<div id="players-wrap">' + namesList('Players (' + state.voted.length + ' of ' + state.players.length + ' have voted)', state.players, state.voted) + '</div>';
     app.innerHTML = html;
 
     var form = $('#vote-form');
@@ -808,8 +1124,13 @@
       Object.keys(guesses).forEach(function (k) { picks[k] = guesses[k]; });
       var msg = $('.dock .msg', form);
       act($('button[type=submit]', form), msg, { action: 'vote', name: name, points: points, guesses: picks }, function (data) {
-        store.set('name', name);
+        var displayName = myName || name;
+        store.set('name', displayName);
         store.set('ballot', { points: points, guesses: picks });
+        state.voted = markNameInList(state.voted || [], displayName);
+        saveCachedState(state);
+        var pw = $('#players-wrap');
+        if (pw) pw.innerHTML = namesList('Players (' + state.voted.length + ' of ' + state.players.length + ' have voted)', state.players, state.voted);
         var left = budget - data.total;
         var unguessed = state.songs.length - mineIds.length - data.guessed;
         var todo = [];
@@ -880,12 +1201,11 @@
       btn.disabled = true;
       setMsg(msgEl, 'Checking…');
       apiGet().then(function (data) {
+        saveCachedState(data);
         lastLoad = Date.now();
         if (data.phase !== state.phase || data.revealStep !== currentStep) {
           state = data;
-          drawFrame();
-          var views = { 1: viewSubmit, 2: viewFamiliarity, 3: viewSwap, 4: viewVote, 5: viewReveal };
-          views[state.phase]();
+          drawView();
         } else {
           setMsg(msgEl, currentStep === 0
             ? 'Not revealed yet — check again when the host starts the reveal.'
@@ -1186,5 +1506,5 @@
     }
   })();
 
-  load();
+  load({ initial: true });
 })();

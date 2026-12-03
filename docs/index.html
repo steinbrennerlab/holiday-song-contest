@@ -8,8 +8,36 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%231f5d45'/%3E%3Cpath d='M26 44V20l18-4v24' stroke='%23fff' stroke-width='4' fill='none' stroke-linejoin='round'/%3E%3Ccircle cx='22' cy='44' r='5' fill='%23fff'/%3E%3Ccircle cx='40' cy='40' r='5' fill='%23fff'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://script.google.com">
+  <link rel="preconnect" href="https://script.googleusercontent.com">
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
+  <script src="config.js"></script>
+  <script>
+    (function () {
+      var api = new URLSearchParams(location.search).get('api') ||
+        (window.CONTEST_CONFIG && window.CONTEST_CONFIG.API_URL) || '';
+      if (!api) return;
+      var p = { api: api };
+      p.state = fetch(api + (api.indexOf('?') >= 0 ? '&' : '?') + 'action=state', { redirect: 'follow' });
+      try {
+        var rawName = localStorage.getItem('hsc:' + api + ':name');
+        var rawState = localStorage.getItem('hsc:' + api + ':state');
+        var name = rawName ? JSON.parse(rawName) : '';
+        var cachedPhase = rawState ? (JSON.parse(rawState) || {}).phase : 0;
+        if (name && cachedPhase !== 5) {
+          p.lookupName = name;
+          p.lookup = fetch(api, {
+            method: 'POST',
+            redirect: 'follow',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action: 'lookup', name: name })
+          });
+        }
+      } catch (e) {}
+      window.__CONTEST_PREFETCH = p;
+    })();
+  </script>
 </head>
 <body>
   <header class="masthead">
@@ -54,7 +82,6 @@
     <p>The songs are listed in a shuffled order, and nobody can see who picked a song until the reveal.</p>
   </footer>
 
-  <script src="config.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
