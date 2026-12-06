@@ -6,11 +6,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadBackend } = require('../tools/fake-gas');
 
-const yt = (id) => `https://www.youtube.com/watch?v=${id}`;
-const vid = (p, i) => `${p}${i}`.padEnd(11, 'x'); // e.g. "A1xxxxxxxxx", a valid-looking id
+const sp = (id) => `https://open.spotify.com/track/${id}`;
+const tid = (p, i) => `${p}${i}`.padEnd(22, 'x'); // e.g. "A1xxxxxxxxxxxxxxxxxxxx", a valid-looking 22-char Spotify id
 
-function freshContest() {
-  const b = loadBackend();
+function freshContest(options) {
+  const b = loadBackend(undefined, options);
   b.get(); // the first request creates the tabs
   return b;
 }
@@ -20,19 +20,19 @@ function ok(res) {
   return res;
 }
 
-const song = (p, i, title) => ({ url: yt(vid(p, i)), title: title || `${p} song ${i}`, artist: `${p} artist` });
+const song = (p, i, title) => ({ url: sp(tid(p, i)), title: title || `${p} song ${i}`, artist: `${p} artist` });
 
 /** Four players with two songs each (Dmitri has only one). */
 function runSubmissions(b) {
   ok(b.post({ action: 'submit', name: 'Adam', songs: [song('A', 1, 'Fairytale of New York'), song('A', 2)] }));
   ok(b.post({ action: 'submit', name: 'Beth Ann', songs: [
-    { url: `https://youtu.be/${vid('B', 1)}?si=xyz`, title: '=HYPERLINK("x")', artist: '+Formula Artist' },
+    { url: `https://open.spotify.com/intl-en/track/${tid('B', 1)}?si=xyz`, title: '=HYPERLINK("x")', artist: '+Formula Artist' },
     song('B', 2)] }));
   ok(b.post({ action: 'submit', name: 'Cara', songs: [
-    { url: `https://music.youtube.com/watch?v=${vid('C', 1)}&list=RD`, title: '1999', artist: 'Prince' },
+    { url: `spotify:track:${tid('C', 1)}`, title: '1999', artist: 'Prince' },
     song('C', 2)] }));
   ok(b.post({ action: 'submit', name: 'Dmitri', songs: [
-    { url: `https://www.youtube.com/shorts/${vid('D', 1)}`, title: 'Ñoño ünicode ✓', artist: 'D artist' }] }));
+    { url: sp(tid('D', 1)), title: 'Ñoño ünicode ✓', artist: 'D artist' }] }));
 }
 
 /** Each player's song ids, by slot. */
@@ -49,8 +49,9 @@ test('the first request creates the tabs and default settings', () => {
   assert.equal(s.perPerson, 2);
   assert.equal(s.budget, 25);
   assert.equal(s.maxPerSong, 5);
+  assert.equal(s.youtubePlaylistUrl, undefined);
   b.context.setup(); // a second run adds nothing
-  assert.equal(b.ss.getSheetByName('Settings').rows.length, 12);
+  assert.equal(b.ss.getSheetByName('Settings').rows.length, 11);
 });
 
 test('an empty tab with old columns is relabelled; one with data is not touched', () => {
@@ -86,15 +87,18 @@ test('phase 1: two songs, partial entries, edits, duplicates, nothing leaks', ()
   assert.match(b.post({ action: 'submit', name: ' adam ', songs: [song('Z', 1)] }).error, /already songs under/);
   assert.match(b.post({ action: 'submit', name: 'Eve', songs: [song('A', 1)] }).error, /Song 1: That song is already/);
   assert.match(b.post({ action: 'submit', name: 'Eve', songs: [song('Z', 1), song('Z', 1)] }).error, /Song 2: You entered the same song twice/);
-  assert.match(b.post({ action: 'submit', name: 'Eve', songs: [song('Z', 1), { url: 'https://vimeo.com/1', title: 't', artist: 'a' }] }).error, /Song 2: That doesn't look like a YouTube link/);
-  assert.match(b.post({ action: 'submit', name: 'Eve', songs: [{ url: yt(vid('Z', 1)), title: '', artist: 'a' }] }).error, /Song 1: Please fill in the song title/);
+  assert.match(b.post({ action: 'submit', name: 'Eve', songs: [song('Z', 1), { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', title: 't', artist: 'a' }] }).error,
+    /Song 2: That doesn't look like a Spotify track link/);
+  assert.match(b.post({ action: 'submit', name: 'Eve', songs: [{ url: sp(tid('Z', 1)), title: '', artist: 'a' }] }).error, /Song 1: Please fill in the song title/);
   assert.match(b.post({ action: 'submit', name: 'Eve', songs: [] }).error, /at least one song/);
   assert.match(b.post({ action: 'submit', name: 'Eve', songs: [song('Z', 1), song('Z', 2), song('Z', 3)] }).error, /can enter up to 2 songs/);
 
-  // Lookup by name (case/space-insensitive), slots in order
+  // Lookup by name (case/space-insensitive), slots in order, image populated
   const cara = ok(b.post({ action: 'lookup', name: '  CARA ' })).entry;
   assert.equal(cara.name, 'Cara');
   assert.deepEqual(cara.songs.map((x) => [x.slot, x.title]), [[1, '1999'], [2, 'C song 2']]);
+  assert.equal(cara.songs[0].track, tid('C', 1));
+  assert.match(cara.songs[0].image, /^https:\/\/i\.scdn\.co\/image\//);
   assert.equal(cara.songs[0].n, undefined);
   assert.equal(ok(b.post({ action: 'lookup', name: 'Nobody' })).entry, null);
 
@@ -102,13 +106,13 @@ test('phase 1: two songs, partial entries, edits, duplicates, nothing leaks', ()
   ok(b.post({ action: 'edit', name: 'dmitri', songs: [song('D', 1, 'Ñoño ünicode ✓'), song('D', 2)] }));
   assert.equal(ok(b.post({ action: 'lookup', name: 'Dmitri' })).entry.songs.length, 2);
   const before = idsOf(b, 'Cara');
-  ok(b.post({ action: 'edit', name: 'Cara', songs: [{ url: yt(vid('C', 1)), title: '1999 (Edit)', artist: 'Prince' }, null] }));
+  ok(b.post({ action: 'edit', name: 'Cara', songs: [{ url: sp(tid('C', 1)), title: '1999 (Edit)', artist: 'Prince' }, null] }));
   const after = ok(b.post({ action: 'lookup', name: 'Cara' })).entry.songs;
   assert.deepEqual(after.map((x) => x.id), [before[0]]);
   assert.equal(after[0].title, '1999 (Edit)');
   assert.equal(after[0].orig.title, '1999 (Edit)');
-  // Swapping a video between your own slots is fine
-  ok(b.post({ action: 'edit', name: 'Cara', songs: [song('C', 2), { url: yt(vid('C', 1)), title: '1999', artist: 'Prince' }] }));
+  // Swapping a track between your own slots is fine
+  ok(b.post({ action: 'edit', name: 'Cara', songs: [song('C', 2), { url: sp(tid('C', 1)), title: '1999', artist: 'Prince' }] }));
   assert.match(b.post({ action: 'edit', name: 'Nobody', songs: [song('Z', 1)] }).error, /No songs are entered under "Nobody"/);
 
   // Renaming: all of a player's songs move; can't take someone else's name.
@@ -135,6 +139,7 @@ test('full contest: familiarity, swap, vote, reveal', () => {
   assert.deepEqual(s.songs.map((x) => x.n), [1, 2, 3, 4, 5, 6, 7]);
   assert.deepEqual(s.players, ['Adam', 'Beth Ann', 'Cara', 'Dmitri']);
   assert.ok(!JSON.stringify(s.songs).includes('Adam'));
+  assert.ok(s.songs.every((x) => /^[A-Za-z0-9]{22}$/.test(x.track) && x.url.startsWith('https://open.spotify.com/track/')));
   assert.deepEqual(ok(b.get()).songs.map((x) => x.id), s.songs.map((x) => x.id), 'order is stable');
   assert.match(b.post({ action: 'submit', name: 'Late', songs: [song('Z', 1)] }).error, /closed/);
   assert.match(b.post({ action: 'edit', name: 'Adam', songs: [song('Z', 1)] }).error, /closed/);
@@ -165,7 +170,7 @@ test('full contest: familiarity, swap, vote, reveal', () => {
   assert.match(b.post({ action: 'edit', name: 'Adam', songs: [song('Z', 1)] }).error, /closed/);
   assert.match(b.post({ action: 'swap', name: 'Adam', id: B[0], ...song('Z', 1) }).error, /isn't one of yours/);
   assert.match(b.post({ action: 'swap', name: 'Adam', id: A[0], ...song('D', 1) }).error, /already in the contest/);
-  const sw = ok(b.post({ action: 'swap', name: 'Adam', id: A[0], url: yt(vid('E', 5)), title: 'Deep Cut', artist: 'Obscure Band' }));
+  const sw = ok(b.post({ action: 'swap', name: 'Adam', id: A[0], url: sp(tid('E', 5)), title: 'Deep Cut', artist: 'Obscure Band' }));
   assert.equal(sw.song.swapped, true);
   assert.equal(sw.song.orig.title, 'Fairytale of New York');
   s = ok(b.get());
@@ -173,8 +178,8 @@ test('full contest: familiarity, swap, vote, reveal', () => {
   assert.equal(swapped.swapped, true);
   assert.equal(swapped.title, 'Deep Cut');
   // Swapping back to the original undoes the swap.
-  ok(b.post({ action: 'swap', name: 'Cara', id: C[0], url: yt(vid('F', 6)), title: 'Other', artist: 'X' }));
-  const back = ok(b.post({ action: 'swap', name: 'Cara', id: C[0], url: yt(vid('C', 1)), title: '1999', artist: 'Prince' }));
+  ok(b.post({ action: 'swap', name: 'Cara', id: C[0], url: sp(tid('F', 6)), title: 'Other', artist: 'X' }));
+  const back = ok(b.post({ action: 'swap', name: 'Cara', id: C[0], url: sp(tid('C', 1)), title: '1999', artist: 'Prince' }));
   assert.equal(back.song.swapped, false);
 
   // Phase 4: voting.
@@ -293,56 +298,77 @@ test('ties share a rank', () => {
   assert.deepEqual(ranks, [[3, 1], [3, 1], [1, 3], [0, 4]]);
 });
 
-test('title and artist alone: the backend finds the YouTube video', () => {
+test('title and artist alone: the backend finds the Spotify track', () => {
   const b = freshContest();
   const r = ok(b.post({ action: 'find', title: 'Last Christmas', artist: 'Wham!' }));
   assert.equal(r.results.length, 1);
-  assert.match(r.results[0].video, /^[A-Za-z0-9_-]{11}$/);
+  assert.match(r.results[0].track, /^[A-Za-z0-9]{22}$/);
 
-  // No video and no link: the server searches by itself.
+  // No track and no link: the server searches Spotify by itself.
   ok(b.post({ action: 'submit', name: 'Ana', songs: [{ title: 'Last Christmas', artist: 'Wham!' }] }));
   const ana = ok(b.post({ action: 'lookup', name: 'Ana' })).entry.songs[0];
-  assert.equal(ana.video, r.results[0].video);
-  // The same song from someone else is refused, because the search finds the same video.
+  assert.equal(ana.track, r.results[0].track);
+  assert.equal(ana.url, `https://open.spotify.com/track/${r.results[0].track}`);
+  // The same song from someone else is refused, because the search finds the same track.
   assert.match(b.post({ action: 'submit', name: 'Ben', songs: [{ title: 'last christmas', artist: 'wham!' }] }).error,
     /Song 1: That song is already in the contest/);
-  // A video the player picked on the page ("Not this one") is used as given.
-  ok(b.post({ action: 'submit', name: 'Ben', songs: [{ title: 'Last Christmas', artist: 'Wham!', video: 'Zz_Other-01' }] }));
-  assert.equal(ok(b.post({ action: 'lookup', name: 'Ben' })).entry.songs[0].video, 'Zz_Other-01');
+  // A track the player picked on the page ("Not this one") is used as given.
+  const other = tid('O', 1);
+  ok(b.post({ action: 'submit', name: 'Ben', songs: [{ title: 'Last Christmas', artist: 'Wham!', track: other }] }));
+  assert.equal(ok(b.post({ action: 'lookup', name: 'Ben' })).entry.songs[0].track, other);
   // The search is closed outside phases 1 and 3.
   b.setSetting('phase', 2);
   assert.match(b.post({ action: 'find', title: 'x', artist: 'y' }).error, /closed/);
 });
 
-test('no YouTube results, and YouTube errors, give a clear message', () => {
+test('no Spotify results, missing credentials, and Spotify errors give clear messages', () => {
   const b = loadBackend(undefined, { search: () => [] });
   b.get();
   assert.match(b.post({ action: 'submit', name: 'Ana', songs: [{ title: 'zzz', artist: 'qqq' }] }).error,
-    /could not find this song on YouTube/);
-  const broken = loadBackend(undefined, { search: () => { throw new Error('quota exceeded'); } });
+    /could not find this song on Spotify/);
+  const broken = loadBackend(undefined, { search: () => { throw new Error('rate limited'); } });
   broken.get();
-  assert.match(broken.post({ action: 'find', title: 'a', artist: 'b' }).error, /YouTube search did not work.*quota exceeded/);
+  assert.match(broken.post({ action: 'find', title: 'a', artist: 'b' }).error, /Spotify search did not work.*rate limited/);
+  const unconfigured = loadBackend(undefined, { props: {} });
+  unconfigured.get();
+  assert.match(unconfigured.post({ action: 'find', title: 'a', artist: 'b' }).error, /not set up yet/);
+  // Pasting a Spotify link still works even if Spotify API credentials aren't set!
+  ok(unconfigured.post({ action: 'submit', name: 'Ana', songs: [song('A', 1)] }));
 });
 
-test('playlists.py can save the playlist links with the host key', () => {
+test('track lookup resolves Spotify links and short spotify.link redirects', () => {
+  const targetId = tid('S', 9);
+  const b = freshContest({
+    redirects: { 'https://spotify.link/abc123': `https://open.spotify.com/track/${targetId}?si=zzz` },
+    trackLookup: (id) => ({ track: id, title: 'Silver Bells', artist: 'Dean Martin', album: 'Holiday', image: `https://i.scdn.co/image/${id}` }),
+  });
+  const res = ok(b.post({ action: 'track', url: 'https://spotify.link/abc123' }));
+  assert.equal(res.track, targetId);
+  assert.equal(res.result.title, 'Silver Bells');
+  assert.equal(res.result.artist, 'Dean Martin');
+  // Submitting with a spotify.link short URL also works.
+  ok(b.post({ action: 'submit', name: 'Ana', songs: [{ title: 'Silver Bells', artist: 'Dean Martin', url: 'https://spotify.link/abc123' }] }));
+  assert.equal(ok(b.post({ action: 'lookup', name: 'Ana' })).entry.songs[0].track, targetId);
+});
+
+test('playlists.py can save the Spotify playlist link with the host key', () => {
   const b = freshContest();
   const key = b.ss.getSheetByName('Settings').rows.find((r) => r[0] === 'host_key')[1];
   assert.match(key, /^[A-Z2-9]{16}$/);
   assert.ok(!JSON.stringify(ok(b.get())).includes(key), 'the key is never sent to the site');
-  const sp = 'https://open.spotify.com/playlist/37i9dQZF1DX0Yxoavh5qJV';
-  const yt = 'https://music.youtube.com/playlist?list=PLabc_123-x';
-  assert.match(b.post({ action: 'setPlaylists', hostKey: 'WRONG', spotifyUrl: sp }).error, /host key is wrong/);
+  const spUrl = 'https://open.spotify.com/playlist/37i9dQZF1DX0Yxoavh5qJV';
+  assert.match(b.post({ action: 'setPlaylists', hostKey: 'WRONG', spotifyUrl: spUrl }).error, /host key is wrong/);
   assert.match(b.post({ action: 'setPlaylists', hostKey: key, spotifyUrl: 'https://evil.example/x' }).error, /not a link to a Spotify playlist/);
-  ok(b.post({ action: 'setPlaylists', hostKey: key, spotifyUrl: sp, youtubePlaylistUrl: yt }));
+  ok(b.post({ action: 'setPlaylists', hostKey: key, spotifyUrl: spUrl }));
   const s = ok(b.get());
-  assert.equal(s.spotifyUrl, sp);
-  assert.equal(s.youtubePlaylistUrl, yt);
+  assert.equal(s.spotifyUrl, spUrl);
+  assert.equal(s.youtubePlaylistUrl, undefined);
   // A sheet made before host_key existed gets a clear message.
   const old = loadBackend({
     Settings: [['key', 'value', 'notes'], ['phase', 1, '']],
     Songs: [['id']], Checks: [['updated']], Votes: [['updated']],
   });
-  assert.match(old.post({ action: 'setPlaylists', hostKey: 'x', spotifyUrl: sp }).error, /no host_key yet/);
+  assert.match(old.post({ action: 'setPlaylists', hostKey: 'x', spotifyUrl: spUrl }).error, /no host_key yet/);
 });
 
 test('songs_per_person can be changed', () => {
@@ -364,14 +390,112 @@ test('resetContest archives tabs and starts over', () => {
   assert.ok(b.ss.getSheets().some((sh) => /^Songs \d{4}-/.test(sh.name)));
 });
 
-test('video id parsing', () => {
+test('Spotify track id parsing', () => {
   const b = freshContest();
-  const v = b.context.videoId_;
-  assert.equal(v('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10s'), 'dQw4w9WgXcQ');
-  assert.equal(v('https://m.youtube.com/watch?feature=share&v=dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
-  assert.equal(v('youtu.be/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
-  assert.equal(v('https://www.youtube.com/embed/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
-  assert.equal(v('https://youtube.com/live/dQw4w9WgXcQ?si=1'), 'dQw4w9WgXcQ');
-  assert.equal(v('dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
-  assert.equal(v('https://www.youtube.com/playlist?list=PL123'), '');
+  const t = b.context.trackId_;
+  const id = '4cOdK2wGLETKBW3PvgPWqT';
+  assert.equal(t(`https://open.spotify.com/track/${id}?si=abc123`), id);
+  assert.equal(t(`https://open.spotify.com/intl-es/track/${id}`), id);
+  assert.equal(t(`spotify:track:${id}`), id);
+  assert.equal(t(id), id);
+  assert.equal(t('https://open.spotify.com/playlist/37i9dQZF1DX0Yxoavh5qJV'), '');
+  assert.equal(t('https://www.youtube.com/watch?v=dQw4w9WgXcQ'), '');
+  assert.equal(t('dQw4w9WgXcQ'), '');
+});
+
+test('migrateToSpotify preserves existing 15-column YouTube submissions, backs up, is idempotent and spoiler-free', () => {
+  const exactId = '2FRnf9qhLbvw8fu4IBXx78';
+  const looseId = '5hslUepqADhA7rQ4bV7r8W';
+  const b = loadBackend(
+    {
+      Settings: [
+        ['key', 'value', 'notes'],
+        ['phase', 1, ''],
+        ['shuffle_seed', 'FIXEDSEED1', ''],
+        ['youtube_playlist_url', 'https://music.youtube.com/playlist?list=OLD', ''],
+      ],
+      // Exact 15-column legacy Songs sheet with YouTube URLs & 11-char video IDs
+      Songs: [
+        ['id', 'created', 'updated', 'name', 'name_key', 'slot',
+          'orig_title', 'orig_artist', 'orig_url', 'orig_video',
+          'title', 'artist', 'url', 'video', 'swapped_at'],
+        ['s11111111', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z',
+          'b64:QWxpY2U=', 'k:alice', 1,
+          'Last Christmas', 'Wham!', 'https://www.youtube.com/watch?v=E8gmARGvPlI', 'E8gmARGvPlI',
+          'Last Christmas', 'Wham!', 'https://www.youtube.com/watch?v=E8gmARGvPlI', 'E8gmARGvPlI', ''],
+        ['s22222222', '2026-12-01T00:01:00Z', '2026-12-01T00:01:00Z',
+          'b64:Qm9i', 'k:bob', 1,
+          'Jingle Bell Rock', 'Some Cover Artist', 'https://www.youtube.com/watch?v=itcMLwMEeMQ', 'itcMLwMEeMQ',
+          'Jingle Bell Rock', 'Some Cover Artist', 'https://www.youtube.com/watch?v=itcMLwMEeMQ', 'itcMLwMEeMQ', ''],
+        ['s33333333', '2026-12-01T00:02:00Z', '2026-12-01T00:02:00Z',
+          'b64:Q2FyYQ==', 'k:cara', 2,
+          'Rare Bootleg Only On YT', 'Unknown Garage Band', 'https://www.youtube.com/watch?v=aaaaaaaaaaa', 'aaaaaaaaaaa',
+          'Rare Bootleg Only On YT', 'Unknown Garage Band', 'https://www.youtube.com/watch?v=aaaaaaaaaaa', 'aaaaaaaaaaa', ''],
+      ],
+      Checks: [['updated', 'name', 'name_key', 'known']],
+      Votes: [['updated', 'name', 'name_key', 'ballot']],
+    },
+    {
+      search: (q) => {
+        if (/last christmas/i.test(q)) {
+          return [{ track: exactId, title: 'Last Christmas - Single Version', artist: 'Wham!', album: 'Music from the Edge of Heaven', image: 'https://i.scdn.co/image/wham' }];
+        }
+        if (/jingle bell rock/i.test(q)) {
+          return [{ track: looseId, title: 'Jingle Bell Rock', artist: 'Bobby Helms', album: 'Holiday', image: 'https://i.scdn.co/image/helms' }];
+        }
+        return [];
+      },
+    }
+  );
+  // Set authentic name_key hashes so lookup works cleanly too
+  const songsSheet = b.ss.getSheetByName('Songs');
+  songsSheet.rows[1][4] = b.context.nameKey_('Alice');
+  songsSheet.rows[2][4] = b.context.nameKey_('Bob');
+  songsSheet.rows[3][4] = b.context.nameKey_('Cara');
+
+  const res = JSON.parse(JSON.stringify(b.context.migrateToSpotify()));
+  assert.equal(res.total, 3);
+  assert.deepEqual(res.counts, { exact: 1, loose: 1, no_match: 1, skipped: 0 });
+  assert.deepEqual(res.followUp, ['Bob, slot 1 (loose match)', 'Cara, slot 2 (no match)']);
+
+  // Backup tab exists and retains the original YouTube data
+  const backup = b.ss.getSheetByName(res.backup);
+  assert.ok(backup, 'backup tab created');
+  assert.equal(backup.rows[1][9], 'E8gmARGvPlI');
+
+  // New headers were appended cleanly without breaking existing rows
+  assert.deepEqual(songsSheet.rows[0].slice(15), ['orig_image', 'image']);
+
+  // Exact match migrated cleanly
+  const alice = ok(b.post({ action: 'lookup', name: 'Alice' })).entry.songs[0];
+  assert.equal(alice.id, 's11111111');
+  assert.equal(alice.track, exactId);
+  assert.equal(alice.url, `https://open.spotify.com/track/${exactId}`);
+  assert.equal(alice.image, 'https://i.scdn.co/image/wham');
+
+  // Loose match saved with track & image
+  const bob = ok(b.post({ action: 'lookup', name: 'Bob' })).entry.songs[0];
+  assert.equal(bob.id, 's22222222');
+  assert.equal(bob.track, looseId);
+
+  // Unmatched row preserves id, title, artist, and clears YouTube url/id
+  const cara = ok(b.post({ action: 'lookup', name: 'Cara' })).entry.songs[0];
+  assert.equal(cara.id, 's33333333');
+  assert.equal(cara.title, 'Rare Bootleg Only On YT');
+  assert.equal(cara.artist, 'Unknown Garage Band');
+  assert.equal(cara.track, '');
+  assert.equal(cara.url, '');
+
+  // Spoiler-free log check: song titles and artists must NEVER appear in Logger output
+  const allLogs = b.logs.join('\n');
+  for (const secret of ['Last Christmas', 'Wham', 'Jingle Bell', 'Bobby Helms', 'Rare Bootleg', 'Garage Band', exactId, looseId]) {
+    assert.ok(!allLogs.includes(secret), `log must not leak "${secret}"`);
+  }
+  assert.ok(allLogs.includes('Bob, slot 1 (loose match)'));
+  assert.ok(allLogs.includes('Cara, slot 2 (no match)'));
+
+  // Idempotent: running a second time skips the already-migrated rows
+  const res2 = b.context.migrateToSpotify();
+  assert.equal(res2.counts.skipped, 2);
+  assert.equal(res2.counts.no_match, 1);
 });

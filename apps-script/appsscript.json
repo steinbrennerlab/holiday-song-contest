@@ -2,14 +2,9 @@
   "timeZone": "America/Los_Angeles",
   "runtimeVersion": "V8",
   "exceptionLogging": "STACKDRIVER",
-  "dependencies": {
-    "enabledAdvancedServices": [
-      { "userSymbol": "YouTube", "version": "v3", "serviceId": "youtube" }
-    ]
-  },
   "oauthScopes": [
     "https://www.googleapis.com/auth/spreadsheets",
-    "https://www.googleapis.com/auth/youtube.readonly"
+    "https://www.googleapis.com/auth/script.external_request"
   ],
   "webapp": {
     "executeAs": "USER_DEPLOYING",

@@ -679,7 +679,7 @@ def render_scene_submit(img: Image.Image, lt: float, dur: float, amp: float, t: 
     if t_time > 0.01:
         d.rounded_rectangle([490, 122 + cy_off, 703, 156 + cy_off], radius=17, fill=PINE_SOFT + (255,), outline=PINE + (210,), width=2)
         draw_centered(d, 596, 139 + cy_off, "~2 weeks to submit", get_font("bold", 16), PINE_DARK + (255,))
-    d.text((80, 164 + cy_off), "Type title & artist — the site finds the YouTube video for you.", font=get_font("regular", 18), fill=MUTED + (255,))
+    d.text((80, 164 + cy_off), "Type title & artist — the site finds the Spotify track for you.", font=get_font("regular", 18), fill=MUTED + (255,))
 
     # 2 animated song slot pills
     slots = [

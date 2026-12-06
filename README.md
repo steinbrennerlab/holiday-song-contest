@@ -13,10 +13,10 @@ talks about the songs together at the live reveal.
 - **Data:** a Google Sheet. A Google Apps Script web app (`apps-script/Code.gs`) reads and
   writes the Sheet for the site.
 - **Finding songs:** players type the title and artist of each song. The backend searches
-  YouTube for the video, and the player can check it or choose a different one.
-- **Playlists:** the site makes a "Play all on YouTube" link, which works without a login.
-  `tools/playlists.py` also makes a Spotify playlist and a YouTube Music playlist in the host's
-  accounts.
+  Spotify for the track, and the player can check it, cycle to another match, or paste a Spotify
+  link.
+- **Playlists:** `tools/playlists.py` creates and refills a public Spotify playlist in the host's
+  account using the exact Spotify tracks that players selected, and saves the link for the site.
 - **Moving to the next phase:** the host changes one cell in the Sheet (`Settings` → `phase`).
   This doesn't need any change to the code.
 
@@ -24,7 +24,7 @@ talks about the songs together at the live reveal.
 
 | # | Phase | What players see | What players do |
 |---|---|---|---|
-| 1 | Submit | A form with two song slots, and the names of the players who have submitted | Enter a nickname that nobody else uses, and the title and artist of each song, and check the YouTube video that the site found. They can send fewer songs and add the rest later |
+| 1 | Submit | A form with two song slots, and the names of the players who have submitted | Enter a nickname that nobody else uses, and the title and artist of each song, and check the Spotify track that the site found. They can send fewer songs and add the rest later |
 | 2 | Songs we know | The songs in a shuffled order (with no names), a link to play them all, and the list of players | Enter their name and tick every song that they already know |
 | 3 | Swap | How many players knew each song | If they want to, swap any of their songs for a different one |
 | 4 | Listen & vote | The final list of songs, including any swaps, and a link to play them all | Enter their name, give out points (25 in total, and at most 5 to one song), and guess who picked each song. The guesses are optional |
@@ -57,22 +57,25 @@ The host also plays, so the site tries to keep the host from finding out by acci
 
 1. Create a new Google Sheet, for example *2026 Song Contest*.
 2. Choose **Extensions → Apps Script**. Delete the starter code, paste in all of
-   `apps-script/Code.gs`, and save.
-3. Turn on YouTube search. In the left sidebar of the Apps Script editor, click **+** next to
-   **Services**, choose **YouTube Data API v3**, and click **Add**. Keep the identifier
-   `YouTube`. (This uses the script owner's Google account, so it needs no API key. Google
-   allows about 100 searches a day, and the script saves each search for 6 hours.)
+   `apps-script/Code.gs`, and save. (If `appsscript.json` is visible via **Project Settings →
+   Show "appsscript.json" manifest file in editor**, paste `apps-script/appsscript.json` too.)
+3. Turn on Spotify search. In the Apps Script editor, open **Project Settings** (gear icon) →
+   **Script Properties → Add script property**, and add:
+   - `SPOTIFY_CLIENT_ID`
+   - `SPOTIFY_CLIENT_SECRET`
+   (Use the credentials from your Spotify Developer app — the same ones in `../ytmusic/.env`. The
+   Spotify app owner account must have Spotify Premium. The script caches the OAuth token for ~50
+   minutes and each search for 6 hours.)
 4. Choose **Deploy → New deployment**. Click the gear icon and choose **Web app**. Set
    *Execute as* to **Me** and *Who has access* to **Anyone**, and click **Deploy**. Google asks
    you to authorize the script. Choose your account, then *Advanced → Go to (project) (unsafe)*
    → *Allow*. (Google calls it "unsafe" only because Google hasn't reviewed a script that you
    wrote yourself.) Copy the **Web app URL**, which ends in `/exec`.
 
-5. Give the script permission to search YouTube. Deploying doesn't always ask for this
-   permission, so run a function from the editor: choose **`setup`** in the function menu at the
-   top and click **Run**, then allow the permissions as in step 4. (`setup` only creates tabs and
-   settings that are missing, so it is safe to run at any time.) Without this permission, the
-   YouTube search fails with "You do not have permission to call youtube.search.list".
+5. Give the script permission to connect to Spotify. Choose **`checkSpotify`** in the function
+   menu at the top of the editor and click **Run**, then allow permissions as in step 4. Check the
+   Execution log for `"The Spotify search works."` (You can also run **`setup`** at any time — it
+   only creates missing tabs and settings.)
 
 If your Google account is in Google's Advanced Protection Program, Google blocks this
 authorization. In that case, do these steps from a different Google account, and share the
@@ -120,10 +123,9 @@ The `Settings` tab in the Sheet has these settings:
 | `songs_per_person` | 2 | How many songs each player submits (from 1 to 10) |
 | `points_budget` | 25 | How many points each voter can give out |
 | `max_per_song` | 5 | The most points that one voter can give to one song |
-| `spotify_url` | (blank) | The link to the Spotify playlist (see "Spotify and YouTube Music playlists" below) |
-| `youtube_playlist_url` | (blank) | The link to the YouTube Music playlist |
+| `spotify_url` | (blank) | The link to the Spotify playlist (see "Spotify playlist" below) |
 | `shuffle_seed` | random | Sets the shuffled order of the songs. Change it to shuffle the songs again for everyone |
-| `host_key` | random | A secret that `tools/playlists.py` uses to save the playlist links in this tab. Don't share it |
+| `host_key` | random | A secret that `tools/playlists.py` uses to save the playlist link in this tab. Don't share it |
 
 A change takes effect the next time that someone loads the page. If someone already has the
 page open, the page checks for a new phase when they come back to the tab.
@@ -156,30 +158,27 @@ and punctuation don't matter. If someone types a nickname that is already taken,
 form warns them right away, and the backend refuses a second set of songs under it. Each device
 remembers the nickname.
 
-### Spotify and YouTube Music playlists
+### Spotify playlist
 
-`tools/playlists.py` uses the `music_tools` package in the `../ytmusic` folder, including its
-Spotify login (`.env`) and its YouTube Music login (`browser.json`). The script reads the list
-of songs from the backend. The backend only sends that list in phases 2 to 4, and the list
-never includes names.
+`tools/playlists.py` uses the `music_tools` package in the `../ytmusic` folder and its Spotify
+login (`.env`). The script reads the list of songs from the backend. The backend only sends that
+list in phases 2 to 4, and the list never includes names.
 
 ```bash
-micromamba run -n myenv python tools/playlists.py --dry-run   # show the Spotify matches without changing anything
-micromamba run -n myenv python tools/playlists.py             # create the playlists, or fill them again
+micromamba run -n myenv python tools/playlists.py --dry-run   # show the tracks without changing anything
+micromamba run -n myenv python tools/playlists.py             # create the Spotify playlist, or refill it
 ```
 
-- **YouTube Music:** the script adds the exact videos from the contest to an *unlisted*
-  playlist. Anyone who has the link can play it.
-- **Spotify:** the script searches Spotify for each title and artist and adds the best match to
-  a public playlist. Check any match that the script marks as a *loose match*. To fix a missing
-  or wrong match, add the right track to `tools/spotify_overrides.json` and run the script
-  again. The key is the song's number on the site:
+- **Exact tracks:** each song already carries the exact Spotify track ID chosen on the site, so
+  the playlist matches what players picked. To override any track manually, add it to
+  `tools/spotify_overrides.json` keyed by the song's number (or ID) on the site and run the script
+  again:
 
   ```json
   { "4": "https://open.spotify.com/track/...", "7": "https://open.spotify.com/track/..." }
   ```
 
-- The script saves the playlist links in the Settings tab by itself, so that the site shows them.
+- The script saves the playlist link in the Settings tab by itself, so that the site shows it.
   For that, it needs the `host_key` from the Settings tab. Copy it once into
   `tools/host.local.json`, which git never commits:
 
@@ -187,13 +186,9 @@ micromamba run -n myenv python tools/playlists.py             # create the playl
   { "host_key": "ABCD..." }
   ```
 
-  Without the key, the script prints the links, and you paste them into `spotify_url` and
-  `youtube_playlist_url` yourself.
-- The script saves the playlist IDs in `tools/playlists.local.json`. Later runs fill the same
-  playlists again, so the links in the Settings tab keep working after swaps.
-- If YouTube Music returns error 401 or shows 0 playlists, the login headers in `../ytmusic`
-  have expired. Refresh them with `ytmusicapi browser --file browser.json`, as that project's
-  README describes.
+  Without the key, the script prints the link, and you paste it into `spotify_url` yourself.
+- The script saves the playlist ID in `tools/playlists.local.json`. Later runs refill the same
+  playlist, so the link in the Settings tab keeps working after swaps.
 
 ## Next year
 
@@ -256,8 +251,9 @@ node --test tests/backend.test.js     # tests that run a whole contest through t
 node tools/dev-server.js --demo       # a preview at http://localhost:8787 with demo songs
 ```
 
-In the preview, YouTube searches go through `tools/yt_search.py`, which uses ytmusicapi from
-the `myenv` environment. If that doesn't work, the preview makes up video IDs instead.
+In the preview, Spotify searches go through `tools/spotify_search.py`, which reads credentials
+from the environment or `../ytmusic/.env`. If that doesn't work, the preview makes up track IDs
+instead.
 
 To control the preview, open these addresses in the browser:
 
@@ -272,14 +268,14 @@ To control the preview, open these addresses in the browser:
 
 | Path | What it is |
 |---|---|
-| `apps-script/Code.gs` | The backend: phases, checks on what players send, YouTube search, encoding, shuffling and the final count |
+| `apps-script/Code.gs` | The backend: phases, checks on what players send, Spotify search/migration, encoding, shuffling and the final count |
 | `docs/index.html`, `docs/style.css`, `docs/app.js` | The site |
 | `docs/config.js` | The web app URL |
 | `docs/past.html`, `docs/past.js`, `docs/past.data.json` | The "Previous years" page and its encrypted data |
 | `tools/build_past.py` | Makes `docs/past.data.json` from the old results files |
 | `tools/past_playlists.py` | Makes the ranked Spotify playlists for the earlier years |
-| `tools/playlists.py` | Makes the Spotify and YouTube Music playlists |
-| `tools/dev-server.js`, `tools/fake-gas.js`, `tools/yt_search.py` | The local preview, the fake Apps Script services, and the YouTube search for the preview |
+| `tools/playlists.py` | Makes the Spotify playlist |
+| `tools/dev-server.js`, `tools/fake-gas.js`, `tools/spotify_search.py` | The local preview, the fake Apps Script services, and the Spotify search for the preview |
 | `tests/backend.test.js` | The backend tests |
 
 ## Troubleshooting
@@ -287,12 +283,12 @@ To control the preview, open these addresses in the browser:
 - **"Could not reach the contest":** open the web app URL directly. If Google asks you to sign
   in, the deployment's *Who has access* setting is not **Anyone**.
 - **Changes to Code.gs have no effect:** deploy a new version (see "Changing the backend code").
-- **"Finding songs on YouTube is not set up yet":** turn on the YouTube Data API service (setup
-  step 1.3), then deploy a new version.
-- **"You do not have permission to call youtube.search.list":** run `setup` from the Apps Script
-  editor and allow the permissions (setup step 1.5).
-- **"The YouTube search did not work right now":** Google's daily limit on searches may be used
-  up. Players can paste a YouTube link instead, and the limit resets the next day.
+- **"Finding songs on Spotify is not set up yet":** add `SPOTIFY_CLIENT_ID` and
+  `SPOTIFY_CLIENT_SECRET` in Apps Script **Project Settings → Script Properties**, then run
+  `checkSpotify` from the editor.
+- **"The Spotify search did not work right now":** check that your Spotify Developer app owner
+  has an active Spotify Premium subscription and that `checkSpotify` succeeds in the Apps Script
+  editor. Players can always paste a Spotify song link directly as a fallback.
 - **A song title looks wrong in the Sheet:** the script writes every row as plain text on
   purpose, so that a title such as `1999` doesn't become a number.
 - **"No songs are entered under …":** the player is spelling their name differently from when

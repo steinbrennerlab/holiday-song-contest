@@ -55,9 +55,15 @@
     }
   };
 
+  function isFreshSongList(songs) {
+    return !Array.isArray(songs) || songs.every(function (s) { return !s || !('video' in s); });
+  }
+
   function getCachedState() {
     var c = store.get('state', null);
-    return c && c.ok && c.phase >= 1 && c.phase <= 5 ? c : null;
+    if (!c || !c.ok || !(c.phase >= 1 && c.phase <= 5)) return null;
+    if (!isFreshSongList(c.songs) || (c.results && !isFreshSongList(c.results.songs))) return null;
+    return c;
   }
 
   function saveCachedState(data) {
@@ -68,7 +74,8 @@
     var key = normName(name);
     if (!key) return null;
     var c = store.get('entry', null);
-    return c && c.key === key && c.phase === phase && c.entry ? c.entry : null;
+    if (!c || c.key !== key || c.phase !== phase || !c.entry || !isFreshSongList(c.entry.songs)) return null;
+    return c.entry;
   }
 
   function saveCachedEntry(name, phase, entry) {
@@ -81,17 +88,32 @@
     store.set('entry', { key: key, phase: phase, entry: entry });
   }
 
-  function videoId(url) {
+  function trackId(url) {
     var s = String(url || '').trim();
-    if (/^[A-Za-z0-9_-]{11}$/.test(s)) return s;
-    var m = s.match(/(?:youtube(?:-nocookie)?\.com\/(?:.*[?&]v=|(?:embed|shorts|live|v)\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+    if (/^[A-Za-z0-9]{22}$/.test(s)) return s;
+    var m = s.match(/(?:open\.spotify\.com\/(?:intl-[a-z-]+\/)?track\/|spotify:track:)([A-Za-z0-9]{22})/i);
     return m ? m[1] : '';
   }
 
-  function thumb(video, href) {
-    var style = video ? ' style="background-image:url(https://i.ytimg.com/vi/' + h(video) + '/mqdefault.jpg)"' : '';
-    return '<a class="thumb" href="' + h(href || 'https://www.youtube.com/watch?v=' + video) +
-      '" target="_blank" rel="noopener" aria-label="Open on YouTube"' + style + '></a>';
+  function isShortSpotifyUrl(url) {
+    return /^https?:\/\/(spotify\.link|spoti\.fi)\/\S+/i.test(String(url || '').trim());
+  }
+
+  function bgImageStyle(image) {
+    var s = String(image || '').trim();
+    if (!/^https:\/\/[a-z0-9.-]+\.(scdn\.co|spotifycdn\.com)\/[^\s"'()<>]+$/i.test(s)) return '';
+    return ' style="background-image:url(' + h(s) + ')"';
+  }
+
+  function thumb(song) {
+    song = song || {};
+    var id = trackId(song.track);
+    var href = song.url || (id ? 'https://open.spotify.com/track/' + id : '');
+    var style = bgImageStyle(song.image);
+    var cls = 'thumb' + (style ? '' : ' no-art');
+    if (!href) return '<span class="' + cls + '" aria-hidden="true"></span>';
+    return '<a class="' + cls + '" href="' + h(href) +
+      '" target="_blank" rel="noopener" aria-label="Open on Spotify"' + style + '></a>';
   }
 
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); }
@@ -183,7 +205,7 @@
     return lookups[key];
   }
 
-  /** The YouTube videos that match a title and artist, as [{video, title, channel}]. */
+  /** Spotify tracks that match a title and artist, as [{track, title, artist, album, image, url}]. */
   var searches = {};
   function findSong(title, artist) {
     var key = normName(title) + '|' + normName(artist);
@@ -193,6 +215,17 @@
         .catch(function (err) { delete searches[key]; throw err; });
     }
     return searches[key];
+  }
+
+  /** Metadata for a pasted Spotify link (also resolves spotify.link short URLs). */
+  var trackLookups = {};
+  function lookupTrack(url) {
+    var key = String(url || '').trim();
+    if (!trackLookups[key]) {
+      trackLookups[key] = apiPost({ action: 'track', url: key })
+        .catch(function (err) { delete trackLookups[key]; throw err; });
+    }
+    return trackLookups[key];
   }
 
   /** Calls onEntry(entry or null, name) for the name that is already in the box, and again whenever it changes. */
@@ -372,21 +405,11 @@
 
   // ---- Shared pieces -------------------------------------------------------------------
 
-  function listenBar(songs) {
-    var ids = songs.map(function (s) { return s.video; }).filter(Boolean);
-    var links = [];
-    for (var i = 0; i < ids.length; i += 50) {
-      var part = ids.length > 50 ? ' (' + (i + 1) + '–' + Math.min(i + 50, ids.length) + ')' : '';
-      links.push('<a class="btn yt" target="_blank" rel="noopener" href="https://www.youtube.com/watch_videos?video_ids=' +
-        ids.slice(i, i + 50).join(',') + '">▶ Play all on YouTube' + part + '</a>');
-    }
-    if (state.spotifyUrl) {
-      links.push('<a class="btn sp" target="_blank" rel="noopener" href="' + h(state.spotifyUrl) + '">Spotify playlist</a>');
-    } else {
-      links.push('<span class="btn sp soon" aria-disabled="true">Spotify playlist coming soon</span>');
-    }
-    if (state.youtubePlaylistUrl) links.push('<a class="btn ytp" target="_blank" rel="noopener" href="' + h(state.youtubePlaylistUrl) + '">YouTube Music playlist</a>');
-    return '<div class="listen">' + links.join('') + '</div>';
+  function listenBar() {
+    var link = state.spotifyUrl
+      ? '<a class="btn sp" target="_blank" rel="noopener" href="' + h(state.spotifyUrl) + '">▶ Open Spotify playlist</a>'
+      : '<span class="btn sp soon" aria-disabled="true">Spotify playlist coming soon</span>';
+    return '<div class="listen">' + link + '</div>';
   }
 
   function songInfo(s, tag) {
@@ -415,8 +438,8 @@
   // ---- Song slots (submit, change, swap) -------------------------------------------------
   //
   // A slot has a title and an artist. When both are filled in, the page asks the backend to
-  // search YouTube and shows the top match, so that the player can check it. "Not this one"
-  // shows the next match. "Paste a link instead" lets the player give the video themselves.
+  // search Spotify and shows the top match, so that the player can check it. "Not this one"
+  // shows the next match. "Paste a Spotify link instead" lets the player give the track themselves.
 
   function slotBlock(i, s, per) {
     s = s || {};
@@ -424,10 +447,11 @@
       '<div class="two"><label class="field"><span>Song title</span><input type="text" data-f="title" maxlength="120" value="' +
       h(s.title || '') + '"></label><label class="field"><span>Artist</span><input type="text" data-f="artist" maxlength="120" value="' +
       h(s.artist || '') + '"></label></div>' +
-      '<input type="hidden" data-f="video" value="' + h(s.video || '') + '">' +
+      '<input type="hidden" data-f="track" value="' + h(s.track || '') + '">' +
+      '<input type="hidden" data-f="image" value="' + h(s.image || '') + '">' +
       '<div class="match" aria-live="polite"></div>' +
-      '<label class="field link-field" hidden><span>YouTube link</span><input type="url" data-f="url" inputmode="url" ' +
-      'placeholder="https://www.youtube.com/watch?v=…"><small>Paste the address of the video page.</small></label>' +
+      '<label class="field link-field" hidden><span>Spotify link</span><input type="url" data-f="url" inputmode="url" ' +
+      'placeholder="https://open.spotify.com/track/…"><small>In Spotify, choose Share → Copy Song Link and paste it here.</small></label>' +
       '</fieldset>';
   }
 
@@ -436,7 +460,8 @@
     return {
       title: $('[data-f=title]', el).value,
       artist: $('[data-f=artist]', el).value,
-      video: linkField.hidden ? $('[data-f=video]', el).value : '',
+      track: linkField.hidden ? $('[data-f=track]', el).value : '',
+      image: $('[data-f=image]', el).value,
       url: linkField.hidden ? '' : $('[data-f=url]', el).value
     };
   }
@@ -444,7 +469,8 @@
   function wireSlot(el) {
     var title = $('[data-f=title]', el);
     var artist = $('[data-f=artist]', el);
-    var video = $('[data-f=video]', el);
+    var track = $('[data-f=track]', el);
+    var image = $('[data-f=image]', el);
     var url = $('[data-f=url]', el);
     var linkField = $('.link-field', el);
     var match = $('.match', el);
@@ -452,16 +478,18 @@
     var index = 0;
     var lastQuery = '';
     var seq = 0;
-    var LINK_BUTTON = '<button type="button" class="linkish small" data-link>Paste a link instead</button>';
+    var LINK_BUTTON = '<button type="button" class="linkish small" data-link>Paste a Spotify link instead</button>';
     el._pendingSearch = null;
 
     function queryKey() { return normName(title.value) + '|' + normName(artist.value); }
 
     function showPick() {
       var r = results[index];
-      video.value = r.video;
-      match.innerHTML = thumb(r.video) + '<div class="match-info"><div class="small"><b>' + h(r.title) + '</b></div>' +
-        '<div class="tiny muted">' + h(r.channel) + (results.length > 1 ? ' · match ' + (index + 1) + ' of ' + results.length : '') + '</div>' +
+      track.value = r.track;
+      image.value = r.image || '';
+      var sub = [r.artist, r.album].filter(Boolean).join(' · ');
+      match.innerHTML = thumb(r) + '<div class="match-info"><div class="small"><b>' + h(r.title) + '</b></div>' +
+        '<div class="tiny muted">' + h(sub) + (results.length > 1 ? ' · match ' + (index + 1) + ' of ' + results.length : '') + '</div>' +
         '<div class="match-actions">' + (results.length > 1 ? '<button type="button" class="linkish small" data-next>Not this one</button>' : '') +
         LINK_BUTTON + '</div></div>';
     }
@@ -469,7 +497,8 @@
     el._syncBeforeSubmit = function () {
       if (!linkField.hidden || el._pendingSearch) return;
       if (queryKey() !== lastQuery) {
-        video.value = '';
+        track.value = '';
+        image.value = '';
         lastQuery = '';
         match.innerHTML = '';
       }
@@ -483,23 +512,25 @@
       if (queryKey() === lastQuery) return;
       var form = el.closest('form');
       if (form && form._submitting) {
-        // The player clicked Save directly from this field: let the save request handle YouTube lookup once.
-        video.value = '';
+        // The player clicked Save directly from this field: let the save request handle Spotify lookup once.
+        track.value = '';
+        image.value = '';
         lastQuery = '';
         match.innerHTML = '';
         return;
       }
       lastQuery = queryKey();
       var mySeq = ++seq;
-      video.value = '';
-      match.innerHTML = '<span class="small muted">Looking for this song on YouTube…</span>';
+      track.value = '';
+      image.value = '';
+      match.innerHTML = '<span class="small muted">Looking for this song on Spotify…</span>';
       var req = findSong(t, a).then(function (list) {
         if (mySeq !== seq) return;
         el._pendingSearch = null;
         results = list;
         index = 0;
         if (list.length) showPick();
-        else match.innerHTML = '<span class="small msg err">We could not find this song on YouTube. Check the title and artist, or paste a link.</span> ' + LINK_BUTTON;
+        else match.innerHTML = '<span class="small msg err">We could not find this song on Spotify. Check the title and artist, or paste a Spotify link.</span> ' + LINK_BUTTON;
       }).catch(function (err) {
         if (mySeq !== seq) return;
         el._pendingSearch = null;
@@ -512,8 +543,9 @@
     function useLink() {
       linkField.hidden = false;
       el._pendingSearch = null;
-      video.value = '';
-      match.innerHTML = '<button type="button" class="linkish small" data-search>Search YouTube instead</button>';
+      track.value = '';
+      image.value = '';
+      match.innerHTML = '<button type="button" class="linkish small" data-search>Search Spotify instead</button>';
       url.focus();
     }
 
@@ -521,31 +553,46 @@
       linkField.hidden = true;
       url.value = '';
       lastQuery = '';
+      lastLinkVal = '';
       match.innerHTML = '';
       search();
     }
 
-    /** Shows the video for a pasted link, and fills in a blank title or artist from it. */
-    var lastLinkId = '';
+    /** Shows the track for a pasted Spotify link, and fills in a blank title or artist from it. */
+    var lastLinkVal = '';
     function linkPreview() {
-      var id = videoId(url.value);
-      if (id === lastLinkId) return;
-      lastLinkId = id;
-      var back = '<div class="match-actions"><button type="button" class="linkish small" data-search>Search YouTube instead</button></div>';
-      if (!id) {
-        match.innerHTML = (url.value.trim() ? '<span class="small msg err">That doesn\'t look like a link to a YouTube video yet.</span>' : '') + back;
+      var raw = url.value.trim();
+      if (raw === lastLinkVal) return;
+      lastLinkVal = raw;
+      var back = '<div class="match-actions"><button type="button" class="linkish small" data-search>Search Spotify instead</button></div>';
+      var id = trackId(raw);
+      var isShort = !id && isShortSpotifyUrl(raw);
+      image.value = '';
+      if (!id && !isShort) {
+        match.innerHTML = (raw ? '<span class="small msg err">That doesn\'t look like a Spotify track link yet.</span>' : '') + back;
         return;
       }
-      match.innerHTML = thumb(id) + '<div class="match-info"><div class="small muted">Checking the video…</div>' + back + '</div>';
-      oembed(id).then(function (info) {
-        if (id !== lastLinkId) return;
-        var about = info ? '<div class="small"><b>' + h(info.title) + '</b></div><div class="tiny muted">' + h(info.author_name || '') + '</div>'
-          : '<div class="small">The link looks right.</div>';
-        match.innerHTML = thumb(id) + '<div class="match-info">' + about + back + '</div>';
+      match.innerHTML = thumb(id ? { track: id } : {}) + '<div class="match-info"><div class="small muted">Checking the track on Spotify…</div>' + back + '</div>';
+      lookupTrack(raw).then(function (d) {
+        if (raw !== lastLinkVal) return;
+        var info = d.result;
+        var shown = info || { track: d.track, url: 'https://open.spotify.com/track/' + d.track };
+        image.value = (info && info.image) || '';
+        var about = info
+          ? '<div class="small"><b>' + h(info.title) + '</b></div><div class="tiny muted">' +
+            h([info.artist, info.album].filter(Boolean).join(' · ')) + '</div>'
+          : '<div class="small">The Spotify link looks right.</div>';
+        match.innerHTML = thumb(shown) + '<div class="match-info">' + about + back + '</div>';
         if (info) {
-          var guess = guessSong(info);
-          if (!title.value.trim() && guess.title) title.value = guess.title;
-          if (!artist.value.trim() && guess.artist) artist.value = guess.artist;
+          if (!title.value.trim() && info.title) title.value = info.title;
+          if (!artist.value.trim() && info.artist) artist.value = info.artist;
+        }
+      }).catch(function (err) {
+        if (raw !== lastLinkVal) return;
+        if (id) {
+          match.innerHTML = thumb({ track: id }) + '<div class="match-info"><div class="small">The Spotify link looks right.</div>' + back + '</div>';
+        } else {
+          match.innerHTML = '<span class="small msg err">' + h(err.message) + '</span>' + back;
         }
       });
     }
@@ -562,15 +609,19 @@
     url.addEventListener('input', linkPreview);
     url.addEventListener('change', linkPreview);
 
-    // When a saved song is being changed, show its current video instead of searching again.
-    if (video.value) {
+    // When a saved song is being changed, show its current Spotify track instead of searching again.
+    // If a migrated song has title & artist but no Spotify track yet, run a search right away so the player can confirm it.
+    if (track.value) {
       lastQuery = queryKey();
-      match.innerHTML = thumb(video.value) + '<div class="match-info"><div class="small">This is the video that is saved now.</div>' +
-        '<div class="match-actions"><button type="button" class="linkish small" data-search>Search YouTube again</button>' + LINK_BUTTON + '</div></div>';
+      match.innerHTML = thumb({ track: track.value, image: image.value }) +
+        '<div class="match-info"><div class="small">This is the Spotify track saved now.</div>' +
+        '<div class="match-actions"><button type="button" class="linkish small" data-search>Search Spotify again</button>' + LINK_BUTTON + '</div></div>';
+    } else if (title.value.trim() && artist.value.trim()) {
+      search();
     }
   }
 
-  /** Prevents blur-on-Save from firing a duplicate YouTube search, and waits for any search already in flight. */
+  /** Prevents blur-on-Save from firing a duplicate Spotify search, and waits for any search already in flight. */
   function wireSlotFormSubmit(form, btn, msgEl, onReady) {
     var timer = null;
     function markSubmitting() {
@@ -598,28 +649,6 @@
       if (msgEl) setMsg(msgEl, 'Saving…');
       Promise.all(pending).then(finish, finish);
     };
-  }
-
-  function oembed(id) {
-    var watch = encodeURIComponent('https://www.youtube.com/watch?v=' + id);
-    function get(u) {
-      return fetch(u).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
-        return j && j.title ? j : null;
-      });
-    }
-    return get('https://www.youtube.com/oembed?format=json&url=' + watch)
-      .catch(function () { return null; })
-      .then(function (j) { return j || get('https://noembed.com/embed?url=' + watch).catch(function () { return null; }); });
-  }
-
-  /** Splits a video title such as "Artist - Song (Official Video)" into the artist and the song. */
-  function guessSong(info) {
-    var title = String(info.title || '');
-    var channel = String(info.author_name || '').replace(/\s*-\s*Topic$/i, '').replace(/VEVO$/i, '').trim();
-    title = title.replace(/\s*[\(\[][^\)\]]*(official|lyric|audio|video|visuali[sz]er|remaster|hd|4k|mv)[^\)\]]*[\)\]]/gi, '').trim();
-    var parts = title.split(/\s+[-–—|]\s+/);
-    if (parts.length >= 2) return { artist: parts[0].trim(), title: parts.slice(1).join(' - ').replace(/^["“]|["”]$/g, '').trim() };
-    return { artist: channel, title: title.replace(/^["“]|["”]$/g, '') };
   }
 
   /** A name box and one slot for each song. If entry is given, the form starts filled in with it. */
@@ -702,7 +731,7 @@
     var html = '<div class="card" id="submit-card"><h2>Pick ' + (per > 1 ? per + ' songs' : 'a song') +
       ' to share with the Westwood/Steinbrenner family!</h2><ul class="rules">' +
       '<li><b>Any song is welcome. It doesn\'t have to be a holiday song.</b></li>' +
-      '<li>Type the title and artist' + (per > 1 ? ' of each one' : '') + '. The site finds the song on YouTube for you to check.</li>' +
+      '<li>Type the title and artist' + (per > 1 ? ' of each one' : '') + '. The site finds the song on Spotify for you to check.</li>' +
       '</ul><h3 class="rules-head">How the contest works</h3><ol class="rules">' +
       '<li><b>Submit:</b> everyone picks ' + (per > 1 ? per + ' songs' : 'a song') + '.</li>' +
       '<li><b>Songs we know:</b> everyone ticks the songs that they already know.</li>' +
@@ -800,7 +829,7 @@
       '<ul class="songs">' + state.songs.map(function (s) {
         return '<li data-id="' + h(s.id) + '"><label class="song check"><input type="checkbox" class="tick" value="' + h(s.id) + '"' +
           (ticked.indexOf(s.id) >= 0 ? ' checked' : '') + '>' +
-          '<span class="n">' + s.n + '</span>' + thumb(s.video, s.url) + '<span>' + songInfo(s, MINE_TAG) + '</span></label></li>';
+          '<span class="n">' + s.n + '</span>' + thumb(s) + '<span>' + songInfo(s, MINE_TAG) + '</span></label></li>';
       }).join('') + '</ul>' +
       '<div class="row" style="margin-top:12px"><button class="primary" type="submit">Save my list</button>' +
       '<span class="muted small" id="known-count"></span></div><p class="msg"></p></form></div>';
@@ -924,7 +953,8 @@
       item.title = swapped.title;
       item.artist = swapped.artist;
       item.url = swapped.url;
-      item.video = swapped.video;
+      item.track = swapped.track;
+      item.image = swapped.image;
       if (swapped.swapped) {
         item.swapped = true;
         item.orig = swapped.orig;
@@ -939,7 +969,8 @@
         item.title = swapped.title;
         item.artist = swapped.artist;
         item.url = swapped.url;
-        item.video = swapped.video;
+        item.track = swapped.track;
+        item.image = swapped.image;
         item.swapped = !!swapped.swapped;
         item.orig = swapped.orig;
       });
@@ -963,7 +994,7 @@
       var own = mine[s.id];
       var shown = s.swapped ? s.orig : s;
       return '<li class="song' + (own ? ' is-mine' : '') + '" data-id="' + h(s.id) + '"><span class="n">' + s.n + '</span>' +
-        thumb(shown.video, shown.url) + '<div>' +
+        thumb(shown) + '<div>' +
         '<div class="t' + (s.swapped ? ' was' : '') + '">' + h(shown.title) + (own ? '<span class="tag mine">your song</span>' : '') + '</div>' +
         '<div class="a">' + h(shown.artist) + '</div>' +
         (s.swapped ? '<div class="small"><span class="tag swap" style="margin-left:0">swapped</span> The new song is <b>' + h(s.title) + '</b> by ' + h(s.artist) + '.</div>' : '') +
@@ -997,7 +1028,7 @@
       if (undo) {
         undo.onclick = function () {
           form.hidden = false;
-          act(undo, msg, { action: 'swap', name: entry.name, id: s.id, video: s.orig.video, title: s.orig.title, artist: s.orig.artist },
+          act(undo, msg, { action: 'swap', name: entry.name, id: s.id, track: s.orig.track, image: s.orig.image, title: s.orig.title, artist: s.orig.artist },
             function (data) { applySwappedSong(entry, data.song); });
         };
       }
@@ -1031,7 +1062,7 @@
     }).join('');
     html += '<form id="vote-form" class="card">' + nameField('who') +
       '<ul class="songs">' + state.songs.map(function (s) {
-        return '<li class="song" data-id="' + h(s.id) + '"><span class="n">' + s.n + '</span>' + thumb(s.video, s.url) + '<div>' +
+        return '<li class="song" data-id="' + h(s.id) + '"><span class="n">' + s.n + '</span>' + thumb(s) + '<div>' +
           songInfo(s, MINE_TAG) +
           '<div class="vote-tools"><span class="small muted own-note" hidden>This is your song, so you can\'t vote for it.</span>' +
           '<span class="stepper"><button type="button" data-d="-1" aria-label="One point less">−</button><output>0</output>' +
@@ -1338,7 +1369,7 @@
       return '<article class="podium-entry' + (isWinner ? ' is-winner' : '') + (isNewest ? ' pop-in' : '') + '">' +
         '<div class="podium-entry-head">' +
           '<div class="rank r' + s.rank + '">' + (isWinner ? '🏆' : '#' + s.rank) + '</div>' +
-          thumb(s.video, s.url) +
+          thumb(s) +
           '<div class="podium-entry-meta">' +
             '<div class="t">' + h(s.title) + '</div>' +
             '<div class="a">' + h(s.artist) + '</div>' +
@@ -1365,9 +1396,10 @@
           var isRevealed = idx >= topList.length - revealedCount;
           var pos = idx + 1;
           var rankNum = isRevealed ? s.rank : pos;
+          var pedBg = bgImageStyle(s.image);
           var cap = isRevealed
             ? '<div class="ped-cap">' +
-                '<div class="ped-thumb" style="background-image:url(https://i.ytimg.com/vi/' + h(s.video) + '/mqdefault.jpg)"></div>' +
+                '<div class="ped-thumb' + (pedBg ? '' : ' no-art') + '"' + pedBg + '></div>' +
                 '<div class="ped-title">' + h(s.title) + '</div>' +
                 '<div class="ped-who">' + h(s.submitter) + ' · <b>' + s.points + '</b></div>' +
               '</div>'
@@ -1446,7 +1478,7 @@
     if (s.selfPointsDropped) {
       body += '<div class="muted tiny">' + plural(s.selfPointsDropped, 'point') + ' that the submitter gave to their own song did not count.</div>';
     }
-    return '<div class="result"><div class="head"><div class="rank r' + s.rank + '">' + s.rank + '</div>' + thumb(s.video, s.url) +
+    return '<div class="result"><div class="head"><div class="rank r' + s.rank + '">' + s.rank + '</div>' + thumb(s) +
       '<div>' + songInfo(s) + '<div class="who">picked by <b>' + h(s.submitter) + '</b></div></div>' +
       '<div class="pts"><b>' + s.points + '</b> <span>' + (s.points === 1 ? 'point' : 'points') + ' from ' + plural(s.voters, 'voter') + '</span></div></div>' +
       '<div class="body">' + body + '</div></div>';
@@ -1455,7 +1487,7 @@
   function downloadCsv(songs, players) {
     var totals = {};
     players.forEach(function (p) { totals[p.name] = p; });
-    var cols = ['rank', 'points', 'voters', 'supporters', 'divisiveness', 'vote_scores', 'song_number', 'title', 'artist', 'youtube_url', 'submitter',
+    var cols = ['rank', 'points', 'voters', 'supporters', 'divisiveness', 'vote_scores', 'song_number', 'title', 'artist', 'spotify_url', 'submitter',
       'submitter_total', 'submitter_rank', 'swapped', 'original_title', 'original_artist', 'original_url',
       'known_by_count', 'familiarity_checkers', 'known_by', 'self_points_dropped',
       'guessers', 'guessed_right', 'guessed_right_by', 'most_common_guess', 'all_guesses'];

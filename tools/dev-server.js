@@ -11,15 +11,15 @@
 //   /dev/reset        start again with an empty contest
 //   /dev/sheet        the raw data in the fake spreadsheet, as the host would see it
 //
-// YouTube searches use tools/yt_search.py (ytmusicapi) through Python. Set PYTHON to the Python
-// that has ytmusicapi installed. If that doesn't work, the preview makes up video ids instead.
+// Spotify searches use tools/spotify_search.py (reading credentials from env or ../ytmusic/.env).
+// If that doesn't work, the preview makes up track ids instead.
 'use strict';
 
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { loadBackend, fakeSearch } = require('./fake-gas');
+const { loadBackend, fakeSearch, fakeTrackId } = require('./fake-gas');
 
 const PORT = Number(process.env.PORT || 8787);
 const DOCS = path.join(__dirname, '..', 'docs');
@@ -36,41 +36,56 @@ const TYPES = {
 };
 const MYENV_PYTHON = path.join(process.env.USERPROFILE || '', 'micromamba', 'envs', 'myenv', 'python.exe');
 const PYTHON = process.env.PYTHON || (fs.existsSync(MYENV_PYTHON) ? MYENV_PYTHON : 'python');
-const SEARCH_SCRIPT = path.join(__dirname, 'yt_search.py');
+const SEARCH_SCRIPT = path.join(__dirname, 'spotify_search.py');
 
 let searchWorks = true;
 
-/** A real YouTube search through Python, or made-up results if Python or ytmusicapi is missing. */
-function search(q) {
-  if (searchWorks) {
-    try {
-      const out = execFileSync(PYTHON, ['-I', SEARCH_SCRIPT, q], { encoding: 'utf8', timeout: 20000, windowsHide: true });
-      return JSON.parse(out);
-    } catch (err) {
-      searchWorks = false;
-      console.warn(`YouTube search through ${PYTHON} failed, so the preview will make up video ids: ${err.message.split('\n')[0]}`);
-    }
+function runSpotifyHelper(mode, arg) {
+  if (!searchWorks) return null;
+  try {
+    const out = execFileSync(PYTHON, ['-I', SEARCH_SCRIPT, mode, arg], { encoding: 'utf8', timeout: 20000, windowsHide: true });
+    return JSON.parse(out);
+  } catch (err) {
+    searchWorks = false;
+    console.warn(`Spotify search through ${PYTHON} failed, so the preview will make up track ids: ${err.message.split('\n')[0]}`);
+    return null;
   }
-  return fakeSearch(q);
+}
+
+/** A real Spotify search through Python, or made-up results if credentials/network are unavailable. */
+function search(q) {
+  const res = runSpotifyHelper('search', q);
+  return res !== null ? res : fakeSearch(q);
+}
+
+function trackLookup(id) {
+  const res = runSpotifyHelper('track', id);
+  if (res !== null) return res;
+  return {
+    track: id,
+    title: `Track ${id.slice(0, 6)}`,
+    artist: 'Preview Artist',
+    album: 'Preview Album',
+    image: '',
+  };
 }
 
 let backend;
 
 function reset() {
-  backend = loadBackend(undefined, { search });
+  backend = loadBackend(undefined, { search, trackLookup });
   backend.get(); // creates the tabs, as the first real request would
   backend.setSetting('contest_title', '2026 Song Contest (local preview)');
 }
 
-// Real, embeddable holiday songs (ids checked against YouTube) so thumbnails and play-all work.
-const v = (id) => `https://www.youtube.com/watch?v=${id}`;
+const sp = (seed) => `https://open.spotify.com/track/${fakeTrackId(seed)}`;
 const DEMO = {
-  Ana: [['Fairytale of New York', 'The Pogues', v('j9jbdgZidu8')], ['Father Christmas', 'The Kinks', v('fPPCPqDINEk')]],
-  Ben: [['Christmas Wrapping', 'The Waitresses', v('nud2TQNahaU')], ['Run Rudolph Run', 'Chuck Berry', v('YiadNVhaGwk')]],
-  Cleo: [['Christmas Time Is Here', 'Vince Guaraldi Trio', v('YvI_FNrczzQ')], ['December Will Be Magic Again', 'Kate Bush', v('3SldDENZ_jU')]],
-  Dev: [['River', 'Joni Mitchell', v('OLHxxBTl71I')], ['Christmas Unicorn', 'Sufjan Stevens', v('kghR_O3-rdY')]],
-  Elle: [['2000 Miles', 'Pretenders', v('AEyGZlBdkaA')], ['Merry Xmas Everybody', 'Slade', v('WM7M7zSMJcw')]],
-  Finn: [['Snoopy\'s Christmas', 'The Royal Guardsmen', v('0-hWZGIWe_U')]],
+  Ana: [['Fairytale of New York', 'The Pogues', sp('pogues-fairytale')], ['Father Christmas', 'The Kinks', sp('kinks-father')]],
+  Ben: [['Christmas Wrapping', 'The Waitresses', sp('waitresses-wrapping')], ['Run Rudolph Run', 'Chuck Berry', sp('berry-rudolph')]],
+  Cleo: [['Christmas Time Is Here', 'Vince Guaraldi Trio', sp('guaraldi-time')], ['December Will Be Magic Again', 'Kate Bush', sp('bush-december')]],
+  Dev: [['River', 'Joni Mitchell', sp('mitchell-river')], ['Christmas Unicorn', 'Sufjan Stevens', sp('stevens-unicorn')]],
+  Elle: [['2000 Miles', 'Pretenders', sp('pretenders-2000')], ['Merry Xmas Everybody', 'Slade', sp('slade-merry')]],
+  Finn: [['Snoopy\'s Christmas', 'The Royal Guardsmen', sp('guardsmen-snoopy')]],
 };
 
 function must(r, what) {
@@ -84,7 +99,6 @@ function loadDemo() {
   for (const [name, list] of Object.entries(DEMO)) {
     must(b.post({ action: 'submit', name, songs: list.map(([title, artist, url]) => ({ title, artist, url })) }), `submit ${name}`);
   }
-  // ids[name] = that player's song ids, by slot
   const ids = Object.fromEntries(Object.keys(DEMO).map((n) => [n, b.post({ action: 'lookup', name: n }).entry.songs.map((s) => s.id)]));
   const pick = (spec) => spec.map(([n, i]) => ids[n][i]);
   b.setSetting('phase', 2);
@@ -96,7 +110,7 @@ function loadDemo() {
   for (const [who, spec] of Object.entries(knows)) must(b.post({ action: 'check', name: who, known: pick(spec) }), `check ${who}`);
   b.setSetting('phase', 3);
   must(b.post({ action: 'swap', name: 'Ana', id: ids.Ana[0], title: 'Christmas Is Coming', artist: 'Vince Guaraldi Trio',
-                url: v('VVB18xbRMI4') }), 'swap');
+                url: sp('guaraldi-coming') }), 'swap');
   b.setSetting('phase', 4);
   const votes = {
     Ana: [[['Cleo', 1], 4], [['Finn', 0], 4], [['Cleo', 0], 2]],
@@ -105,7 +119,6 @@ function loadDemo() {
     Dev: [[['Ben', 1], 5], [['Cleo', 1], 5], [['Cleo', 0], 3]],
     Elle: [[['Cleo', 0], 4], [['Ben', 1], 3], [['Ana', 0], 2]],
   };
-  // Guesses of who picked each song: about two of every three are right, and Elle skips some.
   const names = Object.keys(DEMO);
   const guessesOf = (who, vi) => {
     const out = {};

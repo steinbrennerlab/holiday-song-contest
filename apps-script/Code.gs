@@ -1,10 +1,10 @@
 /**
  * 2026 Song Contest: the backend, which runs as a Google Apps Script web app.
  *
- * To set it up, paste this file into a Google Sheet under Extensions > Apps Script, turn on the
- * YouTube Data API service, and choose Deploy > New deployment > Web app (Execute as: Me, Who has
- * access: Anyone). The script creates the tabs below the first time that the site loads. The
- * README has the full steps.
+ * To set it up, paste this file into a Google Sheet under Extensions > Apps Script, add
+ * SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET in Project Settings > Script Properties, and
+ * choose Deploy > New deployment > Web app (Execute as: Me, Who has access: Anyone). The script
+ * creates the tabs below the first time that the site loads. The README has the full steps.
  *
  * Tabs:
  *   Settings  One setting per row (key and value). To move the contest to the next phase, the
@@ -30,7 +30,8 @@ var TABS = {
   Settings: ['key', 'value', 'notes'],
   Songs: ['id', 'created', 'updated', 'name', 'name_key', 'slot',
           'orig_title', 'orig_artist', 'orig_url', 'orig_video',
-          'title', 'artist', 'url', 'video', 'swapped_at'],
+          'title', 'artist', 'url', 'video', 'swapped_at',
+          'orig_image', 'image'],
   Checks: ['updated', 'name', 'name_key', 'known'],
   Votes: ['updated', 'name', 'name_key', 'ballot']
 };
@@ -45,9 +46,8 @@ function defaultSettings_() {
     ['points_budget', 25, 'How many points each voter can give out.'],
     ['max_per_song', 5, 'The most points that one voter can give to a single song.'],
     ['spotify_url', '', 'Spotify playlist link (from tools/playlists.py).'],
-    ['youtube_playlist_url', '', 'YouTube Music playlist link (from tools/playlists.py).'],
     ['shuffle_seed', randomToken_(10), 'Sets the shuffled song order. Change it to reshuffle for everyone.'],
-    ['host_key', randomToken_(16), 'A secret that tools/playlists.py uses to save the playlist links above. ' +
+    ['host_key', randomToken_(16), 'A secret that tools/playlists.py uses to save the playlist link above. ' +
       'Copy it into tools/host.local.json on your computer, and do not share it.']
   ];
 }
@@ -77,7 +77,14 @@ function respond_(obj) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
-function UserError(message) { this.message = message; this.userError = true; }
+function UserError(message) {
+  this.name = 'UserError';
+  this.message = String(message || '');
+  this.userError = true;
+}
+UserError.prototype = Object.create(Error.prototype);
+UserError.prototype.constructor = UserError;
+UserError.prototype.toString = function () { return this.message; };
 
 function fail_(message) { throw new UserError(message); }
 
@@ -87,7 +94,7 @@ function handle_(action, body) {
     edit: function (b) { return saveEntry_(b, false); },
     swap: swap_, check: check_, vote: vote_, setPlaylists: setPlaylists_
   };
-  var reads = { state: publicState_, lookup: lookup_, find: find_ };
+  var reads = { state: publicState_, lookup: lookup_, find: find_, track: trackInfo_ };
   var lock = null;
   try {
     if (!writes[action] && !reads[action]) return { ok: false, error: 'Unknown action: ' + action };
@@ -152,7 +159,6 @@ function resetContest() {
   setSetting_('reveal_step', 0);
   setSetting_('shuffle_seed', randomToken_(10));
   setSetting_('spotify_url', '');
-  setSetting_('youtube_playlist_url', '');
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -172,14 +178,24 @@ function readTab_(name) {
   var want = TABS[name];
   var hasData = values.slice(1).some(function (r) { return r.join('') !== ''; });
   if (name !== 'Settings' && headers.slice(0, want.length).join('|') !== want.join('|')) {
-    // The tab has the column names from an older version of this script. If the tab has no
-    // data yet, the script replaces the column names. If it has data, the host has to reset.
-    if (hasData) fail_('The "' + name + '" tab has columns from an older version. Run resetContest() in the Apps Script editor.');
-    var width = Math.max(headers.length, want.length);
-    var row = want.slice();
-    while (row.length < width) row.push('');
-    sh.getRange(1, 1, 1, width).setValues([row]);
-    return [];
+    // If existing headers are an exact prefix of want (e.g. new columns appended at the end),
+    // add the new headers in place without disturbing existing rows.
+    var nonEmpty = headers.slice();
+    while (nonEmpty.length && nonEmpty[nonEmpty.length - 1] === '') nonEmpty.pop();
+    if (nonEmpty.length > 0 && nonEmpty.length < want.length &&
+        want.slice(0, nonEmpty.length).join('|') === nonEmpty.join('|')) {
+      sh.getRange(1, 1, 1, want.length).setValues([want]);
+      sh.getRange(1, 1, 1, want.length).setFontWeight('bold');
+      headers = want.slice();
+    } else {
+      // The tab has column names from an incompatible older version. If empty, replace them.
+      if (hasData) fail_('The "' + name + '" tab has columns from an older version. Run resetContest() in the Apps Script editor.');
+      var width = Math.max(headers.length, want.length);
+      var row = want.slice();
+      while (row.length < width) row.push('');
+      sh.getRange(1, 1, 1, width).setValues([row]);
+      return [];
+    }
   }
   var rows = [];
   for (var i = 1; i < values.length; i++) {
@@ -321,19 +337,46 @@ function playerName_(v) {
   return name;
 }
 
-/** Pulls the 11-character video id out of any common YouTube link form. */
-function videoId_(url) {
+/** Pulls the 22-character Spotify track id out of any common Spotify track link or URI. */
+function trackId_(url) {
   var s = String(url || '').trim();
-  if (/^[A-Za-z0-9_-]{11}$/.test(s)) return s;
-  var m = s.match(/(?:youtube(?:-nocookie)?\.com\/(?:.*[?&]v=|(?:embed|shorts|live|v)\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+  if (/^[A-Za-z0-9]{22}$/.test(s)) return s;
+  var m = s.match(/(?:open\.spotify\.com\/(?:intl-[a-z-]+\/)?track\/|spotify:track:)([A-Za-z0-9]{22})/i);
   return m ? m[1] : '';
 }
 
+/** Like trackId_, but also follows spotify.link / spoti.fi short mobile share redirects. */
+function resolveSpotifyUrl_(url) {
+  var s = String(url || '').trim();
+  var id = trackId_(s);
+  if (id) return id;
+  if (/^https?:\/\/(spotify\.link|spoti\.fi)\/\S+/i.test(s) && typeof UrlFetchApp !== 'undefined') {
+    var cur = s;
+    for (var hop = 0; hop < 3; hop++) {
+      try {
+        var res = UrlFetchApp.fetch(cur, { followRedirects: false, muteHttpExceptions: true });
+        var hdrs = res.getHeaders() || {};
+        var loc = hdrs.Location || hdrs.location || '';
+        if (!loc) break;
+        id = trackId_(loc);
+        if (id) return id;
+        if (!/^https?:\/\//i.test(loc)) break;
+        cur = loc;
+      } catch (e) { break; }
+    }
+  }
+  return '';
+}
+
+function safeImageUrl_(url) {
+  var s = String(url || '').trim();
+  return /^https:\/\/[a-z0-9.-]+\.(scdn\.co|spotifycdn\.com)\//i.test(s) ? s : '';
+}
+
 /**
- * Checks one song and decides its YouTube video. The video comes from, in order: body.video
- * (the match that the player confirmed on the page), body.url (a link that they pasted), or a
- * YouTube search for the title and artist. label is "" or a prefix such as "Song 2: " that is
- * put in front of any error about this song.
+ * Checks one song and decides its Spotify track. The track comes from, in order: body.track
+ * (the match that the player confirmed on the page), body.url (a Spotify link they pasted), or
+ * a Spotify search for the title and artist. label is "" or a prefix such as "Song 2: ".
  */
 function songFields_(body, label) {
   label = label || '';
@@ -344,91 +387,346 @@ function songFields_(body, label) {
   if (title.length > LIMITS.title) fail_(label + 'The title is too long (max ' + LIMITS.title + ' characters).');
   if (artist.length > LIMITS.artist) fail_(label + 'The artist is too long (max ' + LIMITS.artist + ' characters).');
 
-  var video = '';
-  if (/^[A-Za-z0-9_-]{11}$/.test(String(body.video || ''))) {
-    video = String(body.video);
+  var track = '';
+  var image = safeImageUrl_(body.image);
+  if (/^[A-Za-z0-9]{22}$/.test(String(body.track || ''))) {
+    track = String(body.track);
   } else if (String(body.url || '').trim()) {
-    video = videoId_(body.url);
-    if (!video) fail_(label + "That doesn't look like a YouTube link. Paste the address of the video page.");
+    track = resolveSpotifyUrl_(body.url);
+    if (!track) fail_(label + "That doesn't look like a Spotify track link. Copy the link to the song in Spotify.");
   } else {
-    var hits = findVideos_(artist + ' ' + title);
+    var hits = findTracks_(artist + ' ' + title);
     if (!hits.length) {
-      fail_(label + 'We could not find this song on YouTube. Check the title and artist, or paste a YouTube link.');
+      fail_(label + 'We could not find this song on Spotify. Check the title and artist, or paste a Spotify link.');
     }
-    video = hits[0].video;
+    track = hits[0].track;
+    image = hits[0].image || image;
   }
-  return { title: title, artist: artist, url: 'https://www.youtube.com/watch?v=' + video, video: video };
+  if (track && !image) {
+    try {
+      var info = getTrack_(track);
+      if (info && info.image) image = info.image;
+    } catch (e) { /* allow saving pasted links even if Spotify API is momentarily unavailable */ }
+  }
+  return { title: title, artist: artist, url: 'https://open.spotify.com/track/' + track, track: track, image: image };
 }
 
 // ---------------------------------------------------------------------------------------------
-// YouTube search (the YouTube Data API advanced service; see README for how to turn it on)
+// Spotify search (Client Credentials flow; SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET live in
+// Apps Script Project Settings > Script Properties)
 
-/** Up to 5 YouTube videos for a search, as [{video, title, channel}]. Results are cached for 6 hours. */
-function findVideos_(query) {
+function spotifyToken_() {
+  var cache = CacheService.getScriptCache();
+  var cached = cache.get('sp:token');
+  if (cached) return cached;
+  var props = PropertiesService.getScriptProperties();
+  var id = String(props.getProperty('SPOTIFY_CLIENT_ID') || '').trim();
+  var secret = String(props.getProperty('SPOTIFY_CLIENT_SECRET') || '').trim();
+  if (!id || !secret) {
+    fail_('Finding songs on Spotify is not set up yet, so please paste a Spotify link. ' +
+          '(Host: add SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET in Apps Script Project Settings > Script Properties.)');
+  }
+  var auth = Utilities.base64Encode(id + ':' + secret, Utilities.Charset.UTF_8);
+  var res;
+  try {
+    res = UrlFetchApp.fetch('https://accounts.spotify.com/api/token', {
+      method: 'post',
+      headers: { Authorization: 'Basic ' + auth },
+      payload: { grant_type: 'client_credentials' },
+      muteHttpExceptions: true
+    });
+  } catch (err) {
+    fail_('The Spotify search did not work right now, so please paste a Spotify link. (' +
+          (err && err.message ? err.message : err) + ')');
+  }
+  var code = res.getResponseCode();
+  var data = parseJson_(res.getContentText(), {});
+  if (code !== 200 || !data.access_token) {
+    var desc = data.error_description || data.error || ('HTTP ' + code);
+    fail_('The Spotify search did not work right now, so please paste a Spotify link. (' + desc + ')');
+  }
+  var ttl = Math.max(60, Math.min(3000, Number(data.expires_in || 3600) - 300));
+  cache.put('sp:token', data.access_token, ttl);
+  return data.access_token;
+}
+
+function spotifyGet_(path) {
+  var token = spotifyToken_();
+  var opts = { method: 'get', headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true };
+  var res;
+  try {
+    res = UrlFetchApp.fetch('https://api.spotify.com/v1' + path, opts);
+  } catch (err) {
+    fail_('The Spotify search did not work right now, so please paste a Spotify link. (' +
+          (err && err.message ? err.message : err) + ')');
+  }
+  var code = res.getResponseCode();
+  if (code === 401) {
+    CacheService.getScriptCache().remove('sp:token');
+    opts.headers.Authorization = 'Bearer ' + spotifyToken_();
+    res = UrlFetchApp.fetch('https://api.spotify.com/v1' + path, opts);
+    code = res.getResponseCode();
+  }
+  if (code === 404) return null;
+  var data = parseJson_(res.getContentText(), {});
+  if (code !== 200) {
+    var msg = (data.error && data.error.message) || ('HTTP ' + code);
+    fail_('The Spotify search did not work right now, so please paste a Spotify link. (' + msg + ')');
+  }
+  return data;
+}
+
+function formatSpotifyTrack_(it) {
+  if (!it || !it.id) return null;
+  var artists = (it.artists || []).map(function (a) { return a && a.name; }).filter(Boolean).join(', ');
+  var imgs = (it.album && it.album.images) || [];
+  var image = '';
+  for (var i = 0; i < imgs.length; i++) {
+    if (imgs[i].url && imgs[i].width && imgs[i].width <= 350 && imgs[i].width >= 150) { image = imgs[i].url; break; }
+  }
+  if (!image && imgs.length) image = imgs[imgs.length > 1 ? 1 : 0].url || '';
+  return {
+    track: it.id,
+    title: String(it.name || ''),
+    artist: artists,
+    album: String((it.album && it.album.name) || ''),
+    image: image,
+    url: 'https://open.spotify.com/track/' + it.id
+  };
+}
+
+/** Up to 5 Spotify tracks for a search, as [{track, title, artist, album, image, url}]. Cached 6 hours. */
+function findTracks_(query) {
   var q = String(query || '').replace(/\s+/g, ' ').trim().slice(0, 200);
   if (!q) return [];
   var cache = CacheService.getScriptCache();
-  var key = 'yt:' + sha_(q.toLowerCase()).slice(0, 32);
+  var key = 'sp:q:' + sha_(q.toLowerCase()).slice(0, 32);
   var hit = cache.get(key);
   if (hit) return JSON.parse(hit);
-  if (typeof YouTube === 'undefined') {
-    fail_('Finding songs on YouTube is not set up yet, so please paste a YouTube link. ' +
-          '(Host: turn on the YouTube Data API service in Apps Script, as described in the README.)');
-  }
-  var res;
-  try {
-    res = YouTube.Search.list('snippet', { q: q, type: 'video', maxResults: 5, videoEmbeddable: 'true' });
-  } catch (err) {
-    fail_('The YouTube search did not work right now, so please paste a YouTube link. (' +
-          (err && err.message ? err.message : err) + ')');
-  }
-  var out = ((res && res.items) || []).map(function (it) {
-    return { video: it.id && it.id.videoId, title: unescapeHtml_(it.snippet.title), channel: unescapeHtml_(it.snippet.channelTitle) };
-  }).filter(function (v) { return v.video; });
+  var res = spotifyGet_('/search?q=' + encodeURIComponent(q) + '&type=track&limit=5');
+  var items = (res && res.tracks && res.tracks.items) || [];
+  var out = items.map(formatSpotifyTrack_).filter(Boolean);
   cache.put(key, JSON.stringify(out), 21600);
   return out;
 }
 
+/** Metadata for one Spotify track id, cached 6 hours. Returns null if not found. */
+function getTrack_(id) {
+  if (!/^[A-Za-z0-9]{22}$/.test(String(id || ''))) return null;
+  var cache = CacheService.getScriptCache();
+  var key = 'sp:t:' + id;
+  var hit = cache.get(key);
+  if (hit) return JSON.parse(hit);
+  var res = spotifyGet_('/tracks/' + encodeURIComponent(id));
+  var out = formatSpotifyTrack_(res);
+  if (out) cache.put(key, JSON.stringify(out), 21600);
+  return out;
+}
+
 /**
- * Run this from the Apps Script editor to check the YouTube search. The first run asks for
- * permission to use YouTube. The Execution log then shows the videos that a test search found.
+ * Run this from the Apps Script editor to grant UrlFetchApp permission and verify your
+ * SPOTIFY_CLIENT_ID / SPOTIFY_CLIENT_SECRET Script Properties.
  */
-function checkYouTube() {
-  var res = YouTube.Search.list('snippet', { q: 'Wham Last Christmas', type: 'video', maxResults: 3 });
-  (res.items || []).forEach(function (it) {
-    Logger.log(it.id.videoId + '  ' + unescapeHtml_(it.snippet.title) + '  (' + it.snippet.channelTitle + ')');
+function checkSpotify() {
+  var hits = findTracks_('Wham Last Christmas');
+  hits.slice(0, 3).forEach(function (t) {
+    Logger.log(t.track + '  ' + t.title + ' — ' + t.artist + ' (' + t.album + ')');
   });
-  Logger.log('The YouTube search works.');
+  Logger.log('The Spotify search works.');
 }
 
-/** YouTube returns titles with HTML entities such as &amp; and &#39;. */
-function unescapeHtml_(s) {
-  return String(s || '').replace(/&(amp|lt|gt|quot|#39|#34);/g, function (m, e) {
-    return { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", '#34': '"' }[e];
-  });
-}
-
-/** Phases 1 and 3: the YouTube videos that match a title and artist, for the player to confirm. */
+/** Phases 1 and 3: Spotify tracks matching a title and artist, for the player to confirm. */
 function find_(body) {
   var settings = settings_();
   requirePhase_(phaseOf_(settings), [1, 3], 'Looking up songs');
   var title = String(body.title || '').trim();
   var artist = String(body.artist || '').trim();
   if (!title || !artist) fail_('Fill in both the title and the artist.');
-  return { ok: true, results: findVideos_(artist + ' ' + title) };
+  return { ok: true, results: findTracks_(artist + ' ' + title) };
+}
+
+/** Phases 1 and 3: metadata for a pasted Spotify link (also resolves spotify.link short URLs). */
+function trackInfo_(body) {
+  var settings = settings_();
+  requirePhase_(phaseOf_(settings), [1, 3], 'Looking up songs');
+  var id = resolveSpotifyUrl_(body.url || body.track || '');
+  if (!id) fail_("That doesn't look like a Spotify track link. Copy the link to the song in Spotify.");
+  var info = null;
+  try { info = getTrack_(id); } catch (e) { /* fall back to bare id */ }
+  return { ok: true, track: id, result: info };
 }
 
 function requirePhase_(phase, allowed, what) {
   if (allowed.indexOf(phase) < 0) fail_(what + ' is closed right now (the contest is in phase ' + phase + ').');
 }
 
-function checkVideoUnused_(others, video, label) {
+function checkTrackUnused_(others, track, label) {
+  if (!track) return;
   others.forEach(function (s) {
-    if (s.video === video || s.orig_video === video) {
+    if (trackId_(s.video) === track || trackId_(s.orig_video) === track) {
       fail_((label || '') + 'That song is already in the contest, so please pick a different one. ' +
-            '(If it is a different song, "Not this one" will show other videos.)');
+            '(If it is a different song, "Not this one" will show other tracks.)');
     }
   });
+}
+
+// ---------------------------------------------------------------------------------------------
+// One-time spoiler-free migration of existing YouTube rows in the Songs tab to Spotify
+
+function normSongText_(s) {
+  return String(s || '')
+    .replace(/\s*[(\[][^)\]]*[)\]]/g, '')
+    .replace(/\s+[-–—]\s+(remaster|live|radio|single|edit|version|feat|bonus).*$/i, '')
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '');
+}
+
+function matchSpotifyCandidate_(title, artist, candidates) {
+  var t = normSongText_(title);
+  var a = normSongText_(artist);
+  if (!candidates || !candidates.length) return { status: 'no_match', pick: null };
+
+  function titleMatches(cand) {
+    var ct = normSongText_(cand.title);
+    return !!(t && ct && (ct === t || ct.indexOf(t) === 0 || t.indexOf(ct) === 0));
+  }
+  function artistMatches(cand) {
+    if (!a) return false;
+    var parts = String(cand.artist || '').split(',').map(normSongText_).filter(Boolean);
+    var full = normSongText_(cand.artist);
+    return (full && (full.indexOf(a) >= 0 || a.indexOf(full) >= 0)) ||
+      parts.some(function (ca) { return ca.indexOf(a) >= 0 || a.indexOf(ca) >= 0; });
+  }
+
+  for (var i = 0; i < candidates.length; i++) {
+    if (titleMatches(candidates[i]) && artistMatches(candidates[i])) {
+      return { status: 'exact', pick: candidates[i] };
+    }
+  }
+  for (var j = 0; j < candidates.length; j++) {
+    if (titleMatches(candidates[j]) || artistMatches(candidates[j])) {
+      return { status: 'loose', pick: candidates[j] };
+    }
+  }
+  return { status: 'no_match', pick: null };
+}
+
+function lookupSpotifyForMigration_(title, artist) {
+  var hits = findTracks_(artist + ' ' + title);
+  var res = matchSpotifyCandidate_(title, artist, hits);
+  if (res.status !== 'exact') {
+    var structured = findTracks_('track:' + title + ' artist:' + artist);
+    var res2 = matchSpotifyCandidate_(title, artist, structured);
+    if (res2.status === 'exact' || (res.status === 'no_match' && res2.status === 'loose')) {
+      res = res2;
+    }
+  }
+  return res;
+}
+
+/**
+ * One-time, idempotent, spoiler-free migration of existing YouTube submissions in the Songs tab
+ * to Spotify. Run from the Apps Script editor (signed in as the Sheet owner).
+ *
+ * - First creates a timestamped backup copy of the Songs tab.
+ * - Preserves every song's id, player, slot, title, artist, and shuffle order.
+ * - Never logs song titles, artists, or track URLs; only logs summary counts and, for any loose
+ *   or missing match, the player's nickname and slot number so the host can ask them to verify.
+ */
+function migrateToSpotify() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = sheet_('Songs');
+  var stamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HHmm');
+  var backupName = 'Songs backup ' + stamp;
+  if (!ss.getSheetByName(backupName)) {
+    var copy = sh.copyTo(ss);
+    copy.setName(backupName);
+  }
+  var rows = readTab_('Songs'); // also appends orig_image & image headers if missing
+  var counts = { exact: 0, loose: 0, no_match: 0, skipped: 0 };
+  var followUp = [];
+
+  rows.forEach(function (r) {
+    var nick = decode_(r.name);
+    var existingTrack = trackId_(r.video);
+    if (existingTrack) {
+      if (!r.image) {
+        try {
+          var info = getTrack_(existingTrack);
+          if (info && info.image) {
+            r.image = info.image;
+            if (!r.swapped_at) r.orig_image = info.image;
+            writeRow_('Songs', r, r._row);
+          }
+        } catch (e) { /* keep existing */ }
+      }
+      counts.skipped++;
+      return;
+    }
+
+    var m = lookupSpotifyForMigration_(r.title, r.artist);
+    if (m.pick) {
+      r.video = m.pick.track;
+      r.url = m.pick.url;
+      r.image = m.pick.image || '';
+      if (!r.swapped_at) {
+        r.orig_video = m.pick.track;
+        r.orig_url = m.pick.url;
+        r.orig_image = m.pick.image || '';
+      }
+    } else {
+      // Preserve title & artist, clear old YouTube values (backup tab retains them).
+      r.video = '';
+      r.url = '';
+      r.image = '';
+      if (!r.swapped_at) {
+        r.orig_video = '';
+        r.orig_url = '';
+        r.orig_image = '';
+      }
+    }
+
+    if (r.swapped_at && !trackId_(r.orig_video) && (r.orig_title || r.orig_artist)) {
+      var om = lookupSpotifyForMigration_(r.orig_title, r.orig_artist);
+      if (om.pick) {
+        r.orig_video = om.pick.track;
+        r.orig_url = om.pick.url;
+        r.orig_image = om.pick.image || '';
+      } else {
+        r.orig_video = '';
+        r.orig_url = '';
+        r.orig_image = '';
+      }
+    }
+
+    writeRow_('Songs', r, r._row);
+    counts[m.status]++;
+    if (m.status !== 'exact') {
+      var reason = m.status === 'loose' ? 'loose match' : 'no match';
+      followUp.push(nick + ', slot ' + r.slot + ' (' + reason + ')');
+    }
+    if (typeof Utilities !== 'undefined' && Utilities.sleep) Utilities.sleep(150);
+  });
+
+  var lines = [
+    'Backup tab: ' + backupName,
+    'Spotify migration complete (' + rows.length + ' songs checked):',
+    '  - Exact match: ' + counts.exact,
+    '  - Loose match (saved; ask player to verify): ' + counts.loose,
+    '  - No match (title/artist preserved; needs player pick): ' + counts.no_match,
+    '  - Already on Spotify (skipped): ' + counts.skipped
+  ];
+  if (followUp.length) {
+    lines.push('Players to check in with (nickname & slot only — no spoilers):');
+    followUp.forEach(function (item) { lines.push('  - ' + item); });
+  } else {
+    lines.push('Every song matched cleanly on Spotify!');
+  }
+  var summary = lines.join('\n');
+  if (typeof Logger !== 'undefined' && Logger.log) Logger.log(summary);
+  return { backup: backupName, total: rows.length, counts: counts, followUp: followUp };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -492,7 +790,6 @@ function publicState_() {
     budget: intSetting_(settings, 'points_budget', 25, 1, 1000),
     maxPerSong: intSetting_(settings, 'max_per_song', 5, 1, 1000),
     spotifyUrl: String(settings.spotify_url || ''),
-    youtubePlaylistUrl: String(settings.youtube_playlist_url || ''),
     songCount: songs.length
   };
   out.maxPerSong = Math.min(out.maxPerSong, out.budget);
@@ -527,10 +824,22 @@ function publicState_() {
 
   out.players = players.map(function (p) { return p.name; });
   out.songs = songs.map(function (s) {
-    var p = { id: s.id, n: s.n, title: s.title, artist: s.artist, url: s.url, video: s.video };
+    var tr = trackId_(s.video);
+    var p = {
+      id: s.id, n: s.n, title: s.title, artist: s.artist,
+      url: tr ? 'https://open.spotify.com/track/' + tr : '',
+      track: tr,
+      image: String(s.image || '')
+    };
     if (phase === 3 && s.swapped_at) {
+      var otr = trackId_(s.orig_video);
       p.swapped = true;
-      p.orig = { title: s.orig_title, artist: s.orig_artist, url: s.orig_url, video: s.orig_video };
+      p.orig = {
+        title: s.orig_title, artist: s.orig_artist,
+        url: otr ? 'https://open.spotify.com/track/' + otr : '',
+        track: otr,
+        image: String(s.orig_image || '')
+      };
     }
     return p;
   });
@@ -563,10 +872,20 @@ function familiarity_(songs, checks) {
 }
 
 function songOut_(s, phase, fam) {
+  var tr = trackId_(s.video);
+  var otr = trackId_(s.orig_video);
   var o = {
-    id: s.id, slot: Number(s.slot), title: s.title, artist: s.artist, url: s.url, video: s.video,
+    id: s.id, slot: Number(s.slot), title: s.title, artist: s.artist,
+    url: tr ? 'https://open.spotify.com/track/' + tr : '',
+    track: tr,
+    image: String(s.image || ''),
     swapped: !!s.swapped_at,
-    orig: { title: s.orig_title, artist: s.orig_artist, url: s.orig_url, video: s.orig_video }
+    orig: {
+      title: s.orig_title, artist: s.orig_artist,
+      url: otr ? 'https://open.spotify.com/track/' + otr : '',
+      track: otr,
+      image: String(s.orig_image || '')
+    }
   };
   if (phase >= 2) o.n = s.n;
   if (fam) o.known = fam[s.id].count;
@@ -635,9 +954,9 @@ function saveEntry_(body, isNew) {
   slots.forEach(function (s, idx) {
     if (!s) return;
     var label = per > 1 ? 'Song ' + (idx + 1) + ': ' : '';
-    if (seen[s.video]) fail_(label + 'You entered the same song twice.');
-    seen[s.video] = true;
-    checkVideoUnused_(others, s.video, label);
+    if (seen[s.track]) fail_(label + 'You entered the same song twice.');
+    seen[s.track] = true;
+    checkTrackUnused_(others, s.track, label);
   });
 
   var now = new Date().toISOString();
@@ -651,8 +970,8 @@ function saveEntry_(body, isNew) {
     if (s) {
       var row = existing || { id: newId_(), created: now, slot: idx + 1 };
       row.updated = now; row.name = enc; row.name_key = key; row.slot = idx + 1;
-      row.orig_title = s.title; row.orig_artist = s.artist; row.orig_url = s.url; row.orig_video = s.video;
-      row.title = s.title; row.artist = s.artist; row.url = s.url; row.video = s.video; row.swapped_at = '';
+      row.orig_title = s.title; row.orig_artist = s.artist; row.orig_url = s.url; row.orig_video = s.track; row.orig_image = s.image;
+      row.title = s.title; row.artist = s.artist; row.url = s.url; row.video = s.track; row.image = s.image; row.swapped_at = '';
       writeRow_('Songs', row, existing ? existing._row : null);
     } else if (existing) {
       toDelete.push(existing._row);
@@ -681,19 +1000,18 @@ function swap_(body) {
   var s = mine.filter(function (x) { return x.id === body.id; })[0];
   if (!s) fail_("That song isn't one of yours.");
   var song = songFields_(body, '');
-  checkVideoUnused_(all.filter(function (o) { return o.id !== s.id; }), song.video, '');
+  checkTrackUnused_(all.filter(function (o) { return o.id !== s.id; }), song.track, '');
   var now = new Date().toISOString();
-  s.swapped_at = song.video === s.orig_video ? '' : now;
-  s.title = song.title; s.artist = song.artist; s.url = song.url; s.video = song.video;
+  s.swapped_at = song.track === trackId_(s.orig_video) ? '' : now;
+  s.title = song.title; s.artist = song.artist; s.url = song.url; s.video = song.track; s.image = song.image;
   s.updated = now;
   writeRow_('Songs', s, s._row);
   return { ok: true, song: songOut_(s, phase, null) };
 }
 
 /**
- * For tools/playlists.py: saves the links to the Spotify and YouTube Music playlists in the
- * Settings tab, so that the host doesn't have to paste them. The request must include the
- * host_key from the Settings tab.
+ * For tools/playlists.py: saves the link to the Spotify playlist in the Settings tab, so that
+ * the host doesn't have to paste it. The request must include the host_key from the Settings tab.
  */
 function setPlaylists_(body) {
   var settings = settings_();
@@ -706,12 +1024,6 @@ function setPlaylists_(body) {
     if (sp && !/^https:\/\/open\.spotify\.com\/playlist\/[A-Za-z0-9]+/.test(sp)) fail_('That is not a link to a Spotify playlist.');
     setSetting_('spotify_url', sp);
     saved.spotifyUrl = sp;
-  }
-  if (body.youtubePlaylistUrl !== undefined) {
-    var yp = String(body.youtubePlaylistUrl || '').trim();
-    if (yp && !/^https:\/\/(music|www)\.youtube\.com\/playlist\?list=[\w-]+/.test(yp)) fail_('That is not a link to a YouTube playlist.');
-    setSetting_('youtube_playlist_url', yp);
-    saved.youtubePlaylistUrl = yp;
   }
   return { ok: true, saved: saved };
 }
@@ -847,11 +1159,21 @@ function tally_(songs, players) {
     Object.keys(counts).forEach(function (k) {
       if (!top || counts[k] > top.count) top = { name: nameOf[k], count: counts[k], right: k === s.name_key };
     });
+    var tr = trackId_(s.video);
+    var otr = trackId_(s.orig_video);
     return {
       id: s.id, n: s.n, key: s.name_key,
-      title: s.title, artist: s.artist, url: s.url, video: s.video,
+      title: s.title, artist: s.artist,
+      url: tr ? 'https://open.spotify.com/track/' + tr : '',
+      track: tr,
+      image: String(s.image || ''),
       swapped: !!s.swapped_at,
-      orig: { title: s.orig_title, artist: s.orig_artist, url: s.orig_url, video: s.orig_video },
+      orig: {
+        title: s.orig_title, artist: s.orig_artist,
+        url: otr ? 'https://open.spotify.com/track/' + otr : '',
+        track: otr,
+        image: String(s.orig_image || '')
+      },
       submitter: decode_(s.name),
       points: pts, voters: voters, selfPointsDropped: dropped,
       supporters: supporters,
