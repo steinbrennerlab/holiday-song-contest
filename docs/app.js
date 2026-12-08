@@ -1004,7 +1004,7 @@
     var dirty = false;
     var myCanonicalName = '';
     var html = '<div class="card"><h2>Which of these songs do you already know?</h2>' +
-      '<p>Listen to the list and tick every song that you already know. In the next round, each player will see how many ' +
+      '<p>Skim the list and tick every song that you already know. In the next round, each player will see how many ' +
       'people knew their songs, and they can swap a song that was too well known.</p><div id="listen-wrap">' + listenBar(state.songs) + '</div></div>';
     html += '<div class="card"><form id="known-form">' + nameField('who') +
       '<ul class="songs">' + state.songs.map(function (s) {
