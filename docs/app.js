@@ -14,6 +14,7 @@
 
   var params = new URLSearchParams(location.search);
   var API = params.get('api') || (window.CONTEST_CONFIG && window.CONTEST_CONFIG.API_URL) || '';
+  var hintPhase = parseInt(params.get('round') || params.get('stage') || params.get('phase') || '', 10) || 0;
   var app = document.getElementById('app');
 
   var PHASES = [
@@ -142,8 +143,13 @@
       delete prefetch.state;
       return p.then(readJson);
     }
-    return fetch(API + (API.indexOf('?') >= 0 ? '&' : '?') + 'action=state', { redirect: 'follow' })
+    return fetch(API + (API.indexOf('?') >= 0 ? '&' : '?') + 'action=state', { redirect: 'follow', cache: 'no-store' })
       .then(readJson);
+  }
+
+  function phaseFromError(msg) {
+    var m = String(msg || '').match(/the contest is in phase ([1-5])\b/i);
+    return m ? Number(m[1]) : 0;
   }
 
   function apiPost(body) {
@@ -154,7 +160,13 @@
       redirect: 'follow',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(body)
-    }).then(readJson);
+    }).then(readJson).catch(function (err) {
+      var serverPhase = phaseFromError(err && err.message);
+      if (serverPhase && (!state || serverPhase !== state.phase)) {
+        refreshState({ force: true, showStatus: true });
+      }
+      throw err;
+    });
   }
 
   function readJson(res) {
@@ -289,6 +301,33 @@
     views[state.phase]();
   }
 
+  function phaseLabel(n) {
+    var p = PHASES[n - 1];
+    return p ? p.label : ('Phase ' + n);
+  }
+
+  function setSyncBar(kind, text, opts) {
+    opts = opts || {};
+    var wrap = $('#sync-wrap');
+    var bar = $('#sync-bar');
+    if (!wrap || !bar) return;
+    bar.className = 'sync-bar' + (kind ? ' ' + kind : '');
+    var btn = '';
+    if (opts.retry) btn = '<button type="button" class="ghost" data-sync-retry>Try again</button>';
+    else if (opts.dismiss) btn = '<button type="button" class="linkish small" data-sync-dismiss>Dismiss</button>';
+    bar.innerHTML = '<span>' + h(text) + '</span>' + btn;
+    wrap.hidden = false;
+    var retryBtn = $('[data-sync-retry]', bar);
+    if (retryBtn) retryBtn.onclick = function () { refreshState({ force: true, showStatus: true }); };
+    var dismissBtn = $('[data-sync-dismiss]', bar);
+    if (dismissBtn) dismissBtn.onclick = hideSyncBar;
+  }
+
+  function hideSyncBar() {
+    var wrap = $('#sync-wrap');
+    if (wrap) wrap.hidden = true;
+  }
+
   function sameJson(a, b) {
     return JSON.stringify(a) === JSON.stringify(b);
   }
@@ -307,6 +346,12 @@
     if (prev.phase !== data.phase || prev.revealStep !== data.revealStep) {
       lookups = {};
       drawView();
+      if (prev.phase !== data.phase) {
+        setSyncBar('ok', 'Updated to Round ' + data.phase + ': ' + phaseLabel(data.phase) + '.', { dismiss: true });
+        if (window.scrollY > 120) {
+          try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { window.scrollTo(0, 0); }
+        }
+      }
       return;
     }
     drawFrame();
@@ -363,6 +408,29 @@
     }
   }
 
+  var refreshInFlight = null;
+
+  function refreshState(opts) {
+    opts = opts || {};
+    if (!API || !state) return Promise.resolve();
+    var minAge = opts.force ? 0 : (opts.minAge !== undefined ? opts.minAge : 15000);
+    if (!opts.force && Date.now() - lastLoad < minAge) return Promise.resolve();
+    if (refreshInFlight) return refreshInFlight;
+    if (opts.showStatus) setSyncBar('info', 'Checking for updates…');
+    refreshInFlight = apiGet().then(function (data) {
+      refreshInFlight = null;
+      var changedPhase = state && data.phase !== state.phase;
+      applyFreshState(data);
+      if (!changedPhase) hideSyncBar();
+    }).catch(function () {
+      refreshInFlight = null;
+      if (opts.showStatus || lastLoad === 0) {
+        setSyncBar('err', 'Showing a saved copy — could not check for updates.', { retry: true });
+      }
+    });
+    return refreshInFlight;
+  }
+
   function load(opts) {
     opts = opts || {};
     if (!API) {
@@ -372,36 +440,62 @@
     }
     if (!opts.initial) lookups = {};
     var usedCache = false;
+    var syncTimer = null;
     if (opts.initial) {
       var cached = getCachedState();
-      if (cached) {
+      if (cached && !(hintPhase > 0 && cached.phase < hintPhase)) {
         state = cached;
         drawView();
         usedCache = true;
+        syncTimer = setTimeout(function () {
+          setSyncBar('info', 'Checking for updates…');
+        }, 250);
       }
     }
     apiGet().then(function (data) {
+      clearTimeout(syncTimer);
       if (usedCache) {
+        var changedPhase = state && data.phase !== state.phase;
         applyFreshState(data);
+        if (!changedPhase) hideSyncBar();
       } else {
+        hideSyncBar();
         saveCachedState(data);
         state = data;
         lastLoad = Date.now();
         drawView();
       }
     }).catch(function (err) {
-      if (usedCache) return;
+      clearTimeout(syncTimer);
+      if (usedCache) {
+        setSyncBar('err', 'Showing a saved copy — could not check for updates.', { retry: true });
+        return;
+      }
       app.innerHTML = '<div class="card"><h2>Could not reach the contest</h2><p class="msg err">' +
         h(err.message) + '</p><button class="ghost" id="retry">Try again</button></div>';
       $('#retry').onclick = function () { load(); };
     });
   }
 
-  // When someone comes back to the tab, check whether the host has started a new phase or reveal step.
+  // Keep open tabs up to date when the host advances the contest to a new phase or reveal step.
   document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState !== 'visible' || !state || Date.now() - lastLoad < 30000) return;
-    apiGet().then(applyFreshState).catch(function () { /* keep showing the current page */ });
+    if (document.visibilityState !== 'visible') return;
+    refreshState({ minAge: 15000 });
   });
+  window.addEventListener('focus', function () {
+    refreshState({ minAge: 15000 });
+  });
+  window.addEventListener('pageshow', function (ev) {
+    if (ev.persisted) refreshState({ force: true });
+  });
+  window.addEventListener('online', function () {
+    refreshState({ force: true });
+  });
+  setInterval(function () {
+    if (document.visibilityState !== 'visible') return;
+    if (state && state.phase === 5 && state.revealStep >= 4) return;
+    refreshState({ minAge: 55000 });
+  }, 60000);
 
   // ---- Shared pieces -------------------------------------------------------------------
 

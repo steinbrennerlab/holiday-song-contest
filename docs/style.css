@@ -105,6 +105,24 @@ h1 { font-size: clamp(28px, 6vw, 40px); font-weight: 800; letter-spacing: -0.01e
 
 .intro-wrap { padding-top: 18px; }
 
+.sync-wrap { padding-top: 14px; }
+.sync-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+}
+.sync-bar.ok { background: var(--pine-soft); border-color: var(--pine); color: var(--pine); font-weight: 500; }
+.sync-bar.err { background: var(--berry-soft); border-color: var(--berry); color: var(--berry); }
+.sync-bar button { padding: 4px 10px; font-size: 13px; }
+
 .intro-teaser {
   width: 100%;
   display: flex;
