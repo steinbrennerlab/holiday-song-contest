@@ -89,6 +89,66 @@
     store.set('entry', { key: key, phase: phase, entry: entry });
   }
 
+  function updateCachedEntry(name, patch) {
+    var key = normName(name);
+    if (!key) return;
+    if (lookups[key]) {
+      lookups[key] = lookups[key].then(function (e) {
+        if (!e) return e;
+        var copy = Object.assign({}, e, patch);
+        if (state) saveCachedEntry(name, state.phase, copy);
+        return copy;
+      });
+    } else if (state) {
+      var c = getCachedEntry(name, state.phase);
+      if (c) saveCachedEntry(name, state.phase, Object.assign({}, c, patch));
+    }
+  }
+
+  function getStoredKnown(name) {
+    var key = normName(name);
+    if (!key) return null;
+    var byPlayer = store.get('knownByPlayer', null);
+    if (byPlayer && Array.isArray(byPlayer[key])) return byPlayer[key];
+    if (normName(store.get('name', '')) === key) {
+      var legacy = store.get('known', null);
+      if (Array.isArray(legacy)) return legacy;
+    }
+    return null;
+  }
+
+  function saveStoredKnown(name, known) {
+    var key = normName(name);
+    if (!key || !Array.isArray(known)) return;
+    var byPlayer = store.get('knownByPlayer', {});
+    if (!byPlayer || typeof byPlayer !== 'object') byPlayer = {};
+    byPlayer[key] = known.slice();
+    store.set('knownByPlayer', byPlayer);
+    store.set('known', known.slice());
+  }
+
+  function getStoredBallot(name) {
+    var key = normName(name);
+    if (!key) return null;
+    var byPlayer = store.get('ballotByPlayer', null);
+    if (byPlayer && byPlayer[key] && typeof byPlayer[key] === 'object') return byPlayer[key];
+    if (normName(store.get('name', '')) === key) {
+      var legacy = store.get('ballot', null);
+      if (legacy && typeof legacy === 'object') return legacy;
+    }
+    return null;
+  }
+
+  function saveStoredBallot(name, ballot) {
+    var key = normName(name);
+    if (!key || !ballot || typeof ballot !== 'object') return;
+    var byPlayer = store.get('ballotByPlayer', {});
+    if (!byPlayer || typeof byPlayer !== 'object') byPlayer = {};
+    byPlayer[key] = ballot;
+    store.set('ballotByPlayer', byPlayer);
+    store.set('ballot', ballot);
+  }
+
   function trackId(url) {
     var s = String(url || '').trim();
     if (/^[A-Za-z0-9]{22}$/.test(s)) return s;
@@ -243,9 +303,14 @@
   /** Calls onEntry(entry or null, name) for the name that is already in the box, and again whenever it changes. */
   function watchName(input, onEntry) {
     var seq = 0;
+    var timer = null;
+    var lastRanKey = null;
     function run() {
+      clearTimeout(timer);
       var mySeq = ++seq;
       var name = input.value.trim();
+      var key = normName(name);
+      lastRanKey = key;
       var cached = state ? getCachedEntry(name, state.phase) : null;
       var cachedJson = cached ? JSON.stringify(cached) : null;
       if (cached) onEntry(cached, name);
@@ -255,7 +320,24 @@
         onEntry(e, name);
       });
     }
-    input.addEventListener('change', run);
+    input.addEventListener('change', function () {
+      var key = normName(input.value.trim());
+      if (key && key === lastRanKey) return;
+      run();
+    });
+    input.addEventListener('input', function () {
+      clearTimeout(timer);
+      var name = input.value.trim();
+      var key = normName(name);
+      if (!key) {
+        if (lastRanKey) run();
+        return;
+      }
+      var players = (state && state.players) || [];
+      if (players.some(function (p) { return normName(p) === key; })) {
+        timer = setTimeout(run, 250);
+      }
+    });
     if (input.value.trim()) run();
   }
 
@@ -914,7 +996,12 @@
   }
 
   function viewFamiliarity() {
-    var ticked = store.get('known', []);
+    var initialName = store.get('name', '');
+    var initialKey = normName(initialName);
+    var initialKnown = initialKey ? getStoredKnown(initialName) : null;
+    var ticked = initialKnown || [];
+    var loadedKey = initialKnown ? initialKey : '';
+    var dirty = false;
     var myCanonicalName = '';
     var html = '<div class="card"><h2>Which of these songs do you already know?</h2>' +
       '<p>Listen to the list and tick every song that you already know. In the next round, each player will see how many ' +
@@ -937,19 +1024,66 @@
       var n = $$('.tick:checked', form).length;
       $('#known-count').textContent = plural(n, 'song') + ' ticked';
     }
-    form.addEventListener('change', count);
+    function applyKnown(list, ownIds) {
+      var set = list || [];
+      $$('.tick', form).forEach(function (b) {
+        var isOwn = ownIds.indexOf(b.value) >= 0;
+        b.disabled = isOwn;
+        b.checked = !isOwn && set.indexOf(b.value) >= 0;
+      });
+      count();
+    }
+    form.addEventListener('change', function (ev) {
+      if (ev.target && ev.target.classList && ev.target.classList.contains('tick')) dirty = true;
+      count();
+    });
     count();
-    // A player's own songs can't be ticked, and a name that has no songs gets a warning.
+    // A player's own songs can't be ticked, their saved list populates automatically, and an unknown name gets a warning.
     watchName($('#who'), function (entry, name) {
       myCanonicalName = entry ? entry.name : '';
       var ids = idsOf(entry);
+      var key = entry ? normName(entry.name) : '';
+      var serverKnown = entry && Array.isArray(entry.known) ? entry.known : null;
+      var savedKnown = serverKnown !== null ? serverKnown : (key ? getStoredKnown(entry.name) : null);
+      if (serverKnown !== null && key) saveStoredKnown(entry.name, serverKnown);
+
       tagMine(form, ids);
-      $$('.tick', form).forEach(function (b) {
-        b.disabled = ids.indexOf(b.value) >= 0;
-        if (b.disabled) b.checked = false;
-      });
-      count();
-      warnUnknownName($('#who-msg'), entry, name);
+      var whoMsg = $('#who-msg');
+      var switchedPlayer = key !== loadedKey;
+
+      if (savedKnown !== null && (!dirty || (loadedKey && switchedPlayer))) {
+        applyKnown(savedKnown, ids);
+        loadedKey = key;
+        dirty = false;
+        setMsg(whoMsg, 'Loaded your saved list (' + plural($$('.tick:checked', form).length, 'song') + ').', 'ok');
+      } else if (savedKnown === null && loadedKey && switchedPlayer) {
+        applyKnown([], ids);
+        loadedKey = '';
+        dirty = false;
+        warnUnknownName(whoMsg, entry, name);
+      } else {
+        $$('.tick', form).forEach(function (b) {
+          b.disabled = ids.indexOf(b.value) >= 0;
+          if (b.disabled) b.checked = false;
+        });
+        count();
+        if (savedKnown !== null && dirty && !loadedKey) {
+          whoMsg.className = 'msg ok';
+          whoMsg.innerHTML = 'You already have a saved list (' + plural(savedKnown.length, 'song') + '). ' +
+            '<button type="button" class="linkish small" data-load-saved>Load saved list</button>';
+          var loadBtn = $('[data-load-saved]', whoMsg);
+          if (loadBtn) {
+            loadBtn.onclick = function () {
+              applyKnown(savedKnown, ids);
+              loadedKey = key;
+              dirty = false;
+              setMsg(whoMsg, 'Loaded your saved list (' + plural($$('.tick:checked', form).length, 'song') + ').', 'ok');
+            };
+          }
+        } else {
+          warnUnknownName(whoMsg, entry, name);
+        }
+      }
     });
     form.onsubmit = function (ev) {
       ev.preventDefault();
@@ -958,7 +1092,10 @@
       act($('button[type=submit]', form), bottomMsg, { action: 'check', name: name, known: known }, function (data) {
         var displayName = myCanonicalName || name;
         store.set('name', displayName);
-        store.set('known', known);
+        saveStoredKnown(displayName, known);
+        updateCachedEntry(displayName, { known: known.slice() });
+        loadedKey = normName(displayName);
+        dirty = false;
         state.checkedIn = markNameInList(state.checkedIn || [], displayName);
         saveCachedState(state);
         var pw = $('#players-wrap');
@@ -1133,17 +1270,33 @@
 
   function viewVote() {
     var budget = state.budget, maxPer = state.maxPerSong;
-    var saved = store.get('ballot', { points: {} });
+    var initialName = store.get('name', '');
+    var initialKey = normName(initialName);
+    var initialBallot = initialKey ? getStoredBallot(initialName) : null;
     var pts = {};
     var guesses = {};
     var mineIds = [];
     var myName = '';
+    var loadedKey = initialBallot ? initialKey : '';
+    var dirty = false;
     var playerKeys = state.players.map(normName);
-    state.songs.forEach(function (s) {
-      pts[s.id] = Math.min(maxPer, (saved.points || {})[s.id] || 0);
-      var g = (saved.guesses || {})[s.id];
-      if (g && playerKeys.indexOf(normName(g)) >= 0) guesses[s.id] = g;
-    });
+
+    function loadBallotIntoState(ballot) {
+      var saved = ballot || { points: {}, guesses: {} };
+      var remaining = budget;
+      var me = normName(myName);
+      pts = {};
+      guesses = {};
+      state.songs.forEach(function (s) {
+        var own = mineIds.indexOf(s.id) >= 0;
+        var p = own ? 0 : Math.max(0, Math.min(maxPer, remaining, Number((saved.points || {})[s.id] || 0)));
+        pts[s.id] = p;
+        remaining -= p;
+        var g = !own && (saved.guesses || {})[s.id];
+        if (g && playerKeys.indexOf(normName(g)) >= 0 && (!me || normName(g) !== me)) guesses[s.id] = g;
+      });
+    }
+    loadBallotIntoState(initialBallot);
 
     var html = '<div class="card"><h2>Listen &amp; vote</h2><ul class="rules">' +
       '<li>You have <b>' + plural(budget, 'point') + '</b> to give out, and you can give at most ' +
@@ -1211,6 +1364,7 @@
     form.addEventListener('click', function (ev) {
       var b = ev.target.closest('button[data-d]');
       if (!b) return;
+      dirty = true;
       var id = b.closest('.song').getAttribute('data-id');
       pts[id] = Math.max(0, Math.min(maxPer, pts[id] + Number(b.getAttribute('data-d'))));
       if (used() > budget) pts[id]--;
@@ -1218,6 +1372,7 @@
     });
     form.addEventListener('change', function (ev) {
       if (!ev.target.matches('.guess select')) return;
+      dirty = true;
       var id = ev.target.closest('.song').getAttribute('data-id');
       if (ev.target.value) guesses[id] = ev.target.value;
       else delete guesses[id];
@@ -1225,19 +1380,55 @@
     });
     refresh();
 
-    // When a player types their name, the page locks their own songs (and removes any points
-    // and guesses on them, and any guesses of their own name). A name that has no songs gets a
-    // warning, because only players can vote.
+    // When a player types their name, lock their own songs and populate any previously saved votes/guesses.
     watchName($('#who'), function (entry, name) {
       mineIds = idsOf(entry);
       myName = entry ? entry.name : '';
-      mineIds.forEach(function (id) { pts[id] = 0; delete guesses[id]; });
-      Object.keys(guesses).forEach(function (id) {
-        if (myName && normName(guesses[id]) === normName(myName)) delete guesses[id];
-      });
+      var key = entry ? normName(entry.name) : '';
+      var serverBallot = entry && entry.ballot && typeof entry.ballot === 'object' ? entry.ballot : null;
+      var savedBallot = serverBallot !== null ? serverBallot : (key ? getStoredBallot(entry.name) : null);
+      if (serverBallot !== null && key) saveStoredBallot(entry.name, serverBallot);
+
+      var whoMsg = $('#who-msg');
+      var switchedPlayer = key !== loadedKey;
       tagMine(form, mineIds);
-      refresh();
-      warnUnknownName($('#who-msg'), entry, name);
+
+      if (savedBallot !== null && (!dirty || (loadedKey && switchedPlayer))) {
+        loadBallotIntoState(savedBallot);
+        loadedKey = key;
+        dirty = false;
+        refresh();
+        setMsg(whoMsg, 'Loaded your saved votes (' + plural(used(), 'point') + ').', 'ok');
+      } else if (savedBallot === null && loadedKey && switchedPlayer) {
+        loadBallotIntoState(null);
+        loadedKey = '';
+        dirty = false;
+        refresh();
+        warnUnknownName(whoMsg, entry, name);
+      } else {
+        mineIds.forEach(function (id) { pts[id] = 0; delete guesses[id]; });
+        Object.keys(guesses).forEach(function (id) {
+          if (myName && normName(guesses[id]) === normName(myName)) delete guesses[id];
+        });
+        refresh();
+        if (savedBallot !== null && dirty && !loadedKey) {
+          whoMsg.className = 'msg ok';
+          whoMsg.innerHTML = 'You already have saved votes. ' +
+            '<button type="button" class="linkish small" data-load-saved>Load saved votes</button>';
+          var loadBtn = $('[data-load-saved]', whoMsg);
+          if (loadBtn) {
+            loadBtn.onclick = function () {
+              loadBallotIntoState(savedBallot);
+              loadedKey = key;
+              dirty = false;
+              refresh();
+              setMsg(whoMsg, 'Loaded your saved votes (' + plural(used(), 'point') + ').', 'ok');
+            };
+          }
+        } else {
+          warnUnknownName(whoMsg, entry, name);
+        }
+      }
     });
 
     form.onsubmit = function (ev) {
@@ -1250,8 +1441,12 @@
       var msg = $('.dock .msg', form);
       act($('button[type=submit]', form), msg, { action: 'vote', name: name, points: points, guesses: picks }, function (data) {
         var displayName = myName || name;
+        var savedBallot = { points: points, guesses: picks };
         store.set('name', displayName);
-        store.set('ballot', { points: points, guesses: picks });
+        saveStoredBallot(displayName, savedBallot);
+        updateCachedEntry(displayName, { ballot: savedBallot });
+        loadedKey = normName(displayName);
+        dirty = false;
         state.voted = markNameInList(state.voted || [], displayName);
         saveCachedState(state);
         var pw = $('#players-wrap');

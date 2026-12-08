@@ -153,6 +153,9 @@ test('full contest: familiarity, swap, vote, reveal', () => {
   s = ok(b.get());
   assert.deepEqual(s.checkedIn, ['Adam', 'Beth Ann', 'Cara']);
   assert.equal(s.songs[0].known, undefined, 'counts hidden until phase 3');
+  assert.deepEqual(ok(b.post({ action: 'lookup', name: 'beth ann' })).entry.known, [A[0], C[1]], 'lookup returns saved known list');
+  assert.deepEqual(ok(b.post({ action: 'lookup', name: 'Cara' })).entry.known, [A[0]], 'lookup returns updated known list');
+  assert.equal(ok(b.post({ action: 'lookup', name: 'Dmitri' })).entry.known, null, 'lookup returns null when not yet checked in');
 
   // Phase 3: counts visible; Adam swaps one song.
   b.setSetting('phase', 3);
@@ -209,6 +212,10 @@ test('full contest: familiarity, swap, vote, reveal', () => {
   ok(b.post({ action: 'vote', name: 'dmitri', points: { [A[0]]: 4, [C[1]]: 2 } })); // replaces
   assert.deepEqual(ok(b.get()).voted, ['Adam', 'Beth Ann', 'Cara', 'Dmitri'], 'names are stored as submitted');
   assert.ok(!JSON.stringify(b.ss.getSheetByName('Votes').rows).includes(A[0]), 'ballots are encoded');
+  assert.deepEqual(ok(b.post({ action: 'lookup', name: 'adam' })).entry.ballot, {
+    points: { [C[0]]: 5, [D[0]]: 5 },
+    guesses: { [B[0]]: 'Beth Ann', [C[0]]: 'Dmitri' }
+  }, 'lookup returns saved ballot with decoded guess names in phase 4');
 
   // Phase 5: staged reveal (0 = waiting, 1 = guessers, 2 = divisive, 3 = player totals, 4/yes = full).
   b.setSetting('phase', 'reveal');

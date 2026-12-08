@@ -892,7 +892,7 @@ function songOut_(s, phase, fam) {
   return o;
 }
 
-/** A player's own songs, found by name. entry is null for a name with no songs. */
+/** A player's own songs, found by name (plus their saved checks in phase 2 and ballot in phase 4). */
 function lookup_(body) {
   var settings = settings_();
   var phase = phaseOf_(settings);
@@ -900,14 +900,32 @@ function lookup_(body) {
   var mine = songsOf_(all, playerName_(body.name));
   if (!mine.length) return { ok: true, phase: phase, entry: null };
   var fam = phase === 3 ? familiarity_(all, readTab_('Checks')) : null;
-  return {
-    ok: true, phase: phase,
-    entry: {
-      name: decode_(mine[0].name),
-      per: perPerson_(settings),
-      songs: mine.map(function (s) { return songOut_(s, phase, fam); })
-    }
+  var entry = {
+    name: decode_(mine[0].name),
+    per: perPerson_(settings),
+    songs: mine.map(function (s) { return songOut_(s, phase, fam); })
   };
+  if (phase === 2) {
+    var checkRow = readTab_('Checks').filter(function (c) { return c.name_key === mine[0].name_key; })[0];
+    entry.known = checkRow ? parseJson_(checkRow.known, []) : null;
+  }
+  if (phase === 4) {
+    var voteRow = readTab_('Votes').filter(function (v) { return v.name_key === mine[0].name_key; })[0];
+    if (voteRow) {
+      var b = parseJson_(decode_(voteRow.ballot), { points: {}, guesses: {} });
+      var nameOf = {};
+      players_(all).forEach(function (p) { nameOf[p.key] = p.name; });
+      var guesses = {};
+      Object.keys(b.guesses || {}).forEach(function (id) {
+        var n = nameOf[b.guesses[id]];
+        if (n) guesses[id] = n;
+      });
+      entry.ballot = { points: b.points || {}, guesses: guesses };
+    } else {
+      entry.ballot = null;
+    }
+  }
+  return { ok: true, phase: phase, entry: entry };
 }
 
 /**
