@@ -375,6 +375,7 @@
       return '<li class="' + cls + '"' + (p.n === state.phase ? ' aria-current="step"' : '') + '>' +
         '<span class="num">' + p.n + '</span><span class="label">' + h(p.label) + '</span></li>';
     }).join('');
+    syncIntroVideo();
   }
 
   function drawView() {
@@ -1806,7 +1807,64 @@
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
 
-  // ---- Explainer video toggle -------------------------------------------------------------
+  // ---- Explainer / Reveal Intro video toggle ----------------------------------------------
+  var introVideoMode = null;
+  var introRevealStepSeen = null;
+
+  function syncIntroVideo() {
+    var openBtn = $('#intro-open');
+    var player = $('#intro-player');
+    var video = $('#intro-video');
+    var source = $('#intro-source');
+    var thumb = $('#intro-thumb');
+    var titleEl = $('#intro-title');
+    var subEl = $('#intro-sub');
+    var capEl = $('#intro-caption');
+    var dlEl = $('#intro-download');
+    var heroHead = $('#intro-hero-head');
+    if (!openBtn || !player || !video) return;
+
+    var forceReveal = new URLSearchParams(location.search).get('revealIntro') === '1';
+    var isReveal = forceReveal || (state && state.phase === 5);
+    var step = state && state.phase === 5 ? (state.revealStep === undefined ? 4 : state.revealStep) : 0;
+    var wantHero = forceReveal || (state && state.phase === 5 && step === 0);
+    var mode = isReveal ? 'reveal' : 'explainer';
+
+    if (introVideoMode !== mode) {
+      introVideoMode = mode;
+      var src = isReveal ? 'reveal-intro.mp4' : 'intro.mp4';
+      var poster = isReveal ? 'reveal-intro-poster.jpg' : 'intro-poster.jpg';
+      if (thumb) thumb.style.backgroundImage = 'url(' + poster + ')';
+      if (titleEl) titleEl.textContent = isReveal ? "Watch Santa's 2026 Reveal Intro" : 'Watch Santa explain the contest';
+      if (subEl) subEl.textContent = isReveal ? '1-minute 3D special · rivalries, plot twists & newcomers' : '1-minute video · how the 5 rounds work';
+      if (capEl) capEl.textContent = isReveal ? "Santa's 3D intro to the 2026 Live Reveal" : "Santa's 1-minute intro to the contest";
+      if (dlEl) dlEl.href = src;
+      openBtn.classList.toggle('is-reveal', isReveal);
+      if (source && source.getAttribute('src') !== src) {
+        video.pause();
+        video.poster = poster;
+        video.preload = wantHero ? 'metadata' : 'none';
+        source.setAttribute('src', src);
+        video.load();
+      }
+    }
+
+    player.classList.toggle('is-reveal-hero', wantHero);
+    if (heroHead) heroHead.hidden = !wantHero;
+
+    var stepKey = mode + ':' + (wantHero ? 'hero' : 'teaser');
+    if (introRevealStepSeen !== stepKey) {
+      introRevealStepSeen = stepKey;
+      if (wantHero) {
+        openBtn.hidden = true;
+        player.hidden = false;
+      } else if (isReveal && video.paused) {
+        player.hidden = true;
+        openBtn.hidden = false;
+      }
+    }
+  }
+
   (function wireIntroVideo() {
     var openBtn = $('#intro-open');
     var player = $('#intro-player');
@@ -1825,6 +1883,7 @@
         openBtn.hidden = false;
       };
     }
+    syncIntroVideo();
   })();
 
   load({ initial: true });

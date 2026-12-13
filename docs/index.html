@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://script.google.com">
   <link rel="preconnect" href="https://script.googleusercontent.com">
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=3">
   <script src="config.js"></script>
   <script>
     (function () {
@@ -53,22 +53,27 @@
     <div id="sync-bar" class="sync-bar"></div>
   </div>
 
-  <section class="wrap intro-wrap" aria-label="Contest explainer video">
+  <section class="wrap intro-wrap" id="intro-wrap" aria-label="Contest video">
     <button type="button" class="intro-teaser" id="intro-open">
-      <span class="intro-thumb" style="background-image:url(intro-poster.jpg)" aria-hidden="true"></span>
+      <span class="intro-thumb" id="intro-thumb" style="background-image:url(intro-poster.jpg)" aria-hidden="true"></span>
       <span class="intro-copy">
-        <b>Watch Santa explain the contest</b>
-        <span>1-minute video · how the 5 rounds work</span>
+        <b id="intro-title">Watch Santa explain the contest</b>
+        <span id="intro-sub">1-minute video · how the 5 rounds work</span>
       </span>
       <span class="intro-cta" aria-hidden="true">Play</span>
     </button>
     <div class="card intro-player" id="intro-player" hidden>
+      <div class="intro-hero-head" id="intro-hero-head" hidden>
+        <p class="podium-label">✦ Live Reveal Special ✦</p>
+        <h2>Santa's 2026 Reveal Intro</h2>
+        <p class="muted small">Rivalries, plot twists, and four new players — hit Play to kick off the reveal!</p>
+      </div>
       <video id="intro-video" controls playsinline preload="none" poster="intro-poster.jpg">
-        <source src="intro.mp4" type="video/mp4">
-        Your browser does not support HTML5 video. <a href="intro.mp4">Download the video</a>.
+        <source id="intro-source" src="intro.mp4" type="video/mp4">
+        Your browser does not support HTML5 video. <a id="intro-download" href="intro.mp4">Download the video</a>.
       </video>
       <div class="row intro-foot">
-        <span class="muted small">Santa's 1-minute intro to the contest</span>
+        <span class="muted small" id="intro-caption">Santa's 1-minute intro to the contest</span>
         <button type="button" class="linkish small" id="intro-close">Hide video</button>
       </div>
     </div>
@@ -86,6 +91,6 @@
     <p>The songs are listed in a shuffled order, and nobody can see who picked a song until the reveal.</p>
   </footer>
 
-  <script src="app.js?v=4"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>

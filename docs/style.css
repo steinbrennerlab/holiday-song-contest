@@ -188,12 +188,23 @@ h1 { font-size: clamp(28px, 6vw, 40px); font-weight: 800; letter-spacing: -0.01e
 }
 
 .intro-player { padding: 12px; margin-bottom: 0; }
+.intro-player.is-reveal-hero {
+  padding: 18px 18px 14px;
+  border-color: var(--gold);
+  background: linear-gradient(180deg, #fffdf8 0%, var(--surface) 100%);
+  box-shadow: 0 10px 28px rgba(31, 93, 69, .10);
+}
+.intro-hero-head { text-align: center; margin-bottom: 12px; }
+.intro-hero-head .podium-label { margin-bottom: 4px; }
+.intro-hero-head h2 { margin: 0 0 4px; font-size: 24px; }
+.intro-hero-head p { margin: 0; }
+.intro-teaser.is-reveal { border-color: var(--gold); background: linear-gradient(90deg, #fffdf8 0%, var(--surface) 100%); }
 .intro-player video {
   display: block;
   width: 100%;
   aspect-ratio: 16 / 9;
   border-radius: 10px;
-  background: #14402f;
+  background: #0f2f22;
 }
 .intro-foot { justify-content: space-between; margin-top: 8px; padding: 0 4px; }
 
