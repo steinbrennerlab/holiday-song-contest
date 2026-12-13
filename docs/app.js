@@ -1836,8 +1836,8 @@
       var poster = isReveal ? 'reveal-intro-poster.jpg' : 'intro-poster.jpg';
       if (thumb) thumb.style.backgroundImage = 'url(' + poster + ')';
       if (titleEl) titleEl.textContent = isReveal ? "Watch Santa's 2026 Reveal Intro" : 'Watch Santa explain the contest';
-      if (subEl) subEl.textContent = isReveal ? '1-minute 3D special · rivalries, plot twists & newcomers' : '1-minute video · how the 5 rounds work';
-      if (capEl) capEl.textContent = isReveal ? "Santa's 3D intro to the 2026 Live Reveal" : "Santa's 1-minute intro to the contest";
+      if (subEl) subEl.textContent = isReveal ? '1:18 · Rivalries, plot twists & newcomers' : '1-minute video · how the 5 rounds work';
+      if (capEl) capEl.textContent = isReveal ? "Santa's animated intro to the 2026 Live Reveal" : "Santa's 1-minute intro to the contest";
       if (dlEl) dlEl.href = src;
       openBtn.classList.toggle('is-reveal', isReveal);
       if (source && source.getAttribute('src') !== src) {

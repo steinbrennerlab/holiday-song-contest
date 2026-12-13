@@ -270,6 +270,7 @@ To control the preview, open these addresses in the browser:
 |---|---|
 | `apps-script/Code.gs` | The backend: phases, checks on what players send, Spotify search/migration, encoding, shuffling and the final count |
 | `docs/index.html`, `docs/style.css`, `docs/app.js` | The site |
+| `tools/render_reveal.js` | Rebuilds the illustrated reveal and poster using the audio from `docs/reveal-intro.mp4`. The older `make_reveal_video.py` replaces both the animation and soundtrack. |
 | `docs/config.js` | The web app URL |
 | `docs/past.html`, `docs/past.js`, `docs/past.data.json` | The "Previous years" page and its encrypted data |
 | `tools/build_past.py` | Makes `docs/past.data.json` from the old results files |
