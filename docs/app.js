@@ -1832,12 +1832,12 @@
 
     if (introVideoMode !== mode) {
       introVideoMode = mode;
-      var src = isReveal ? 'reveal-intro.mp4' : 'intro.mp4';
-      var poster = isReveal ? 'reveal-intro-poster.jpg' : 'intro-poster.jpg';
+      var src = isReveal ? 'reveal-intro_v3.mp4' : 'intro.mp4';
+      var poster = isReveal ? 'reveal-intro_v3-poster.jpg' : 'intro-poster.jpg';
       if (thumb) thumb.style.backgroundImage = 'url(' + poster + ')';
-      if (titleEl) titleEl.textContent = isReveal ? "Watch Santa's 2026 Reveal Intro" : 'Watch Santa explain the contest';
-      if (subEl) subEl.textContent = isReveal ? '1:18 · Rivalries, plot twists & newcomers' : '1-minute video · how the 5 rounds work';
-      if (capEl) capEl.textContent = isReveal ? "Santa's animated intro to the 2026 Live Reveal" : "Santa's 1-minute intro to the contest";
+      if (titleEl) titleEl.textContent = isReveal ? 'Watch The Midnight Shift' : 'Watch Santa explain the contest';
+      if (subEl) subEl.textContent = isReveal ? '1:40 · Santa opens the 2026 reveal' : '1-minute video · how the 5 rounds work';
+      if (capEl) capEl.textContent = isReveal ? 'The Midnight Shift · 2026 Song Contest' : "Santa's 1-minute intro to the contest";
       if (dlEl) dlEl.href = src;
       openBtn.classList.toggle('is-reveal', isReveal);
       if (source && source.getAttribute('src') !== src) {
@@ -1845,6 +1845,17 @@
         video.poster = poster;
         video.preload = wantHero ? 'metadata' : 'none';
         source.setAttribute('src', src);
+        var captions = video.querySelector('track');
+        if (isReveal && !captions) {
+          captions = document.createElement('track');
+          captions.kind = 'captions';
+          captions.label = 'English';
+          captions.srclang = 'en';
+          captions.src = 'reveal-intro_v3.vtt';
+          source.insertAdjacentElement('afterend', captions);
+        } else if (!isReveal && captions) {
+          captions.remove();
+        }
         video.load();
       }
     }

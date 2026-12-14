@@ -33,6 +33,7 @@ const TYPES = {
   '.jpeg': 'image/jpeg',
   '.png': 'image/png',
   '.mp4': 'video/mp4',
+  '.vtt': 'text/vtt; charset=utf-8',
 };
 const MYENV_PYTHON = path.join(process.env.USERPROFILE || '', 'micromamba', 'envs', 'myenv', 'python.exe');
 const PYTHON = process.env.PYTHON || (fs.existsSync(MYENV_PYTHON) ? MYENV_PYTHON : 'python');
