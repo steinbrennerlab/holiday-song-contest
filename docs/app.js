@@ -1832,11 +1832,11 @@
 
     if (introVideoMode !== mode) {
       introVideoMode = mode;
-      var src = isReveal ? 'reveal-intro_v3.mp4' : 'intro.mp4';
-      var poster = isReveal ? 'reveal-intro_v3-poster.jpg' : 'intro-poster.jpg';
+      var src = isReveal ? 'reveal-intro_v4.mp4' : 'intro.mp4';
+      var poster = isReveal ? 'reveal-intro_v4-poster.jpg' : 'intro-poster.jpg';
       if (thumb) thumb.style.backgroundImage = 'url(' + poster + ')';
       if (titleEl) titleEl.textContent = isReveal ? 'Watch The Midnight Shift' : 'Watch Santa explain the contest';
-      if (subEl) subEl.textContent = isReveal ? '1:40 · Santa opens the 2026 reveal' : '1-minute video · how the 5 rounds work';
+      if (subEl) subEl.textContent = isReveal ? '2:14 · Santa introduces all four reveals' : '1-minute video · how the 5 rounds work';
       if (capEl) capEl.textContent = isReveal ? 'The Midnight Shift · 2026 Song Contest' : "Santa's 1-minute intro to the contest";
       if (dlEl) dlEl.href = src;
       openBtn.classList.toggle('is-reveal', isReveal);
@@ -1851,7 +1851,7 @@
           captions.kind = 'captions';
           captions.label = 'English';
           captions.srclang = 'en';
-          captions.src = 'reveal-intro_v3.vtt';
+          captions.src = 'reveal-intro_v4.vtt';
           source.insertAdjacentElement('afterend', captions);
         } else if (!isReveal && captions) {
           captions.remove();

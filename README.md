@@ -270,7 +270,7 @@ To control the preview, open these addresses in the browser:
 |---|---|
 | `apps-script/Code.gs` | The backend: phases, checks on what players send, Spotify search/migration, encoding, shuffling and the final count |
 | `docs/index.html`, `docs/style.css`, `docs/app.js` | The site |
-| `tools/midnight.py` and `tools/midnight.js` | Build the phase 5 film *The Midnight Shift* (v3). Run Python first for Kokoro narration, the score and captions, then Node for the animation and poster. Both scripts use the same system temp directory. |
+| `tools/midnight.py` and `tools/midnight.js` | Build the phase 5 film *The Midnight Shift* (v4). Run Python first for Kokoro narration, the score and captions, then Node for the animation and poster. Both scripts use the same system temp directory. Preview v4 with `?revealIntro=1`. The previous cut is preserved at [v3](docs/reveal-intro_v3.mp4), with its original poster and captions. |
 | `tools/render_reveal.js` and `tools/make_reveal_video.py` | Legacy v2 and v1 renderers. The original MP4s are preserved as `docs/reveal-intro_v2.mp4` and `docs/reveal-intro_v1.mp4`. To run the v2 renderer, first copy v2 to its working filename `docs/reveal-intro.mp4`. |
 | `docs/config.js` | The web app URL |
 | `docs/past.html`, `docs/past.js`, `docs/past.data.json` | The "Previous years" page and its encrypted data |
