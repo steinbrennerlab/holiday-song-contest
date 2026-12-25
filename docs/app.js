@@ -1668,7 +1668,7 @@
           '<div class="pts"><b>' + s.points + '</b> <span>' + (s.points === 1 ? 'point' : 'points') +
             ' from ' + plural(s.voters, 'voter') + '</span></div>' +
         '</div>' +
-        supportersHtml(s) +
+        supportersHtml(s) + guessesHtml(s) +
       '</article>';
     }
 
@@ -1744,6 +1744,29 @@
     showCurtain(4);
   }
 
+  /** Everyone's "Who picked it?" guesses for one song, right or wrong, grouped by the name they guessed. */
+  function guessesHtml(s) {
+    var list = s.guesses || [];
+    if (!list.length) return '';
+    var groups = [], byName = {};
+    list.forEach(function (g) {
+      var k = normName(g.guess);
+      if (!byName[k]) {
+        byName[k] = { name: g.guess, right: k === normName(s.submitter), by: [] };
+        groups.push(byName[k]);
+      }
+      byName[k].by.push(g.by);
+    });
+    groups.sort(function (a, b) {
+      return b.by.length - a.by.length || b.right - a.right || (a.name < b.name ? -1 : 1);
+    });
+    return '<div class="guesses"><div class="sup-label">Who people thought picked it · ' + s.guessedRight + ' of ' + list.length + ' right</div>' +
+      '<ul>' + groups.map(function (g) {
+        return '<li' + (g.right ? ' class="right"' : '') + '><b>' + h(g.name) + (g.right ? ' <span aria-label="(correct)">✓</span>' : '') + '</b>' +
+          '<span class="by">guessed by ' + g.by.slice().sort().map(h).join(', ') + '</span></li>';
+      }).join('') + '</ul></div>';
+  }
+
   function resultRow(s) {
     var of = state.results.checkers;
     var body = '';
@@ -1757,17 +1780,10 @@
         '</span>, which ' + s.known + ' of ' + of + ' players already knew.</div>'
       : '<div class="muted">Known by ' + s.known + ' of ' + of + ' players' +
         (s.knownBy && s.knownBy.length ? ' (' + s.knownBy.map(h).join(', ') + ')' : '') + '.</div>';
-    if (s.guessers) {
-      var line = s.guessedRight + ' of ' + plural(s.guessers, 'player') + ' guessed that ' + h(s.submitter) + ' picked it' +
-        (s.guessedRight ? ' (' + s.guessedRightBy.map(h).join(', ') + ')' : '') + '.';
-      if (s.topGuess && !s.topGuess.right && s.topGuess.count > s.guessedRight) {
-        line += ' The most common guess was ' + h(s.topGuess.name) + ' (' + s.topGuess.count + ').';
-      }
-      body += '<div class="muted">' + line + '</div>';
-    }
     if (s.selfPointsDropped) {
       body += '<div class="muted tiny">' + plural(s.selfPointsDropped, 'point') + ' that the submitter gave to their own song did not count.</div>';
     }
+    body += guessesHtml(s);
     return '<div class="result"><div class="head"><div class="rank r' + s.rank + '">' + s.rank + '</div>' + thumb(s) +
       '<div>' + songInfo(s) + '<div class="who">picked by <b>' + h(s.submitter) + '</b></div></div>' +
       '<div class="pts"><b>' + s.points + '</b> <span>' + (s.points === 1 ? 'point' : 'points') + ' from ' + plural(s.voters, 'voter') + '</span></div></div>' +

@@ -657,6 +657,12 @@ details.more[open] > summary { margin-bottom: 12px; }
   border: 1px solid var(--line);
 }
 .sup-chip i { font-style: normal; font-weight: 700; color: var(--pine); }
+.guesses { margin-top: 10px; font-size: 14px; }
+.podium-entry .guesses { padding-top: 9px; border-top: 1px solid var(--line); }
+.guesses ul { list-style: none; padding: 0; margin: 4px 0 0; }
+.guesses li { display: flex; flex-wrap: wrap; gap: 0 8px; padding: 2px 0; }
+.guesses li.right b { color: var(--pine); }
+.guesses .by { color: var(--muted); }
 @media (max-width: 520px) {
   .pedestals { gap: 4px; }
   .ped-title, .ped-who { font-size: 10px; }

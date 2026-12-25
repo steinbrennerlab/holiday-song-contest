@@ -28,7 +28,7 @@ talks about the songs together at the live reveal.
 | 2 | Songs we know | The songs in a shuffled order (with no names), a link to play them all, and the list of players | Enter their name and tick every song that they already know |
 | 3 | Swap | How many players knew each song | If they want to, swap any of their songs for a different one |
 | 4 | Listen & vote | The final list of songs, including any swaps, and a link to play them all | Enter their name, give out points (25 in total, and at most 5 to one song), and guess who picked each song. The guesses are optional |
-| 5 | Reveal | The winning song, song rankings, each player's total points, the most divisive songs, the best guessers, and every song's points, submitter, familiarity and correct guesses | Download the results as a CSV file |
+| 5 | Reveal | The winning song, song rankings, each player's total points, the most divisive songs, the best guessers, and every song's points, submitter, familiarity, and everyone's guesses of who picked it, right or wrong | Download the results as a CSV file |
 
 In phases 2 and 4, only players who submitted songs can take part. A name that has no songs
 gets an error message.
