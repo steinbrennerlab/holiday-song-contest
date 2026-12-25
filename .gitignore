@@ -8,3 +8,4 @@ node_modules/
 *.xlsx
 *_results.txt
 docs/past.json
+*_results.csv
