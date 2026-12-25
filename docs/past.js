@@ -78,12 +78,37 @@
       '<span class="pts"><b>' + g.right + '</b> <span>right</span></span></li>';
   }
 
+  /** Everyone's guesses of who picked a song, right or wrong, grouped by the name they guessed (as in app.js). */
+  function guessesHtml(s) {
+    var list = s.guesses || [];
+    if (!list.length) return '';
+    var groups = [], byName = {};
+    list.forEach(function (g) {
+      if (!byName[g.guess]) {
+        byName[g.guess] = { name: g.guess, right: g.guess === s.submitter, by: [] };
+        groups.push(byName[g.guess]);
+      }
+      byName[g.guess].by.push(g.by);
+    });
+    groups.sort(function (a, b) {
+      return b.by.length - a.by.length || b.right - a.right || (a.name < b.name ? -1 : 1);
+    });
+    return '<div class="guesses"><div class="sup-label">Who people thought picked it · ' + s.guessedRight + ' of ' + list.length + ' right</div>' +
+      '<ul>' + groups.map(function (g) {
+        return '<li' + (g.right ? ' class="right"' : '') + '><b>' + h(g.name) + (g.right ? ' <span aria-label="(correct)">✓</span>' : '') + '</b>' +
+          '<span class="by">guessed by ' + g.by.slice().sort().map(h).join(', ') + '</span></li>';
+      }).join('') + '</ul></div>';
+  }
+
   function songRow(s) {
     var body = '';
-    if (s.guessers !== undefined) {
-      body = '<div class="body muted">' + s.guessedRight + ' of ' + plural(s.guessers, 'player') + ' guessed that ' + h(s.submitter) +
-        ' picked it' + (s.guessedRight ? ' (' + s.guessedRightBy.map(h).join(', ') + ')' : '') + '.</div>';
+    if (s.supporters && s.supporters.length) {
+      body += '<div class="muted">Votes: ' + s.supporters.map(function (v) {
+        return h(v.name) + ' (+' + v.points + (v.own ? ', own song' : '') + ')';
+      }).join(', ') + '.</div>';
     }
+    body += guessesHtml(s);
+    if (body) body = '<div class="body">' + body + '</div>';
     return '<div class="result plain"><div class="head"><div class="rank r' + s.rank + '">' + s.rank + '</div>' +
       '<div><div class="t">' + h(s.title) + '</div>' + (s.artist ? '<div class="a">' + h(s.artist) + '</div>' : '') +
       '<div class="who">picked by <b>' + h(s.submitter) + '</b></div></div>' +

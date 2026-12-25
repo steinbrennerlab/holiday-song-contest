@@ -192,6 +192,12 @@ def player_totals(songs):
     return players
 
 
+def supporters_of(votes, submitter):
+    """The (voter, points) pairs that gave a song points, highest first. "own" marks the submitter's own vote."""
+    given = sorted((v for v in votes if v[1] > 0), key=lambda v: (-v[1], v[0].lower()))
+    return [{"name": n, "points": p, **({"own": True} if n == submitter else {})} for n, p in given]
+
+
 # ---- 2024: Music League ----------------------------------------------------------------------
 
 def parse_music_league(path):
@@ -236,6 +242,7 @@ def parse_music_league(path):
         songs.append({
             "title": title, "artist": artist, "submitter": submitter,
             "points": points, "voters": len(votes),
+            "supporters": supporters_of([(v["voter"], v["points"]) for v in votes], submitter),
             "divisiveness": divisiveness_of(vote_vec), "votes": vote_vec,
         })
     songs.sort(key=lambda s: -s["points"])
@@ -275,9 +282,12 @@ def parse_form_2025(path):
     for j, title in enumerate(titles):
         pts = voters = right = guessers = 0
         right_by = []
+        guesses = []
+        named_votes = []
         other_votes = []
         for name, b in zip(FORM_ORDER_2025, ballots):
             p = int(b[2 + j] or 0)
+            named_votes.append((name, p))
             if name != pickers[j]:
                 other_votes.append(p)
             if p:
@@ -286,6 +296,7 @@ def parse_form_2025(path):
             g = person(b[27 + j])
             if g and name != pickers[j]:
                 guessers += 1
+                guesses.append({"by": name, "guess": g})
                 if g == pickers[j]:
                     right += 1
                     right_by.append(name)
@@ -293,8 +304,10 @@ def parse_form_2025(path):
         songs.append({
             "title": title, "artist": ARTISTS_2025[title], "submitter": pickers[j],
             "points": pts, "voters": voters,
+            "supporters": supporters_of(named_votes, pickers[j]),
             "divisiveness": divisiveness_of(vote_vec), "votes": vote_vec,
             "guessers": guessers, "guessedRight": right, "guessedRightBy": sorted(right_by),
+            "guesses": guesses,
         })
     songs.sort(key=lambda s: -s["points"])
     rank_by(songs, lambda s: s["points"])

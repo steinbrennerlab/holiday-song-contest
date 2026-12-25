@@ -205,7 +205,8 @@ the site to it.
 ## Previous years
 
 The page `docs/past.html` (linked at the bottom of the main page) shows the results of earlier
-contests. Because the results are only for the family, the page asks "What is Thea's birthday?"
+contests, including who voted for each song and, for 2025, everyone's guesses of who picked it
+(Music League didn't record guesses in 2024). Because the results are only for the family, the page asks "What is Thea's birthday?"
 and uses the answer as the password to open them.
 
 - The results are in `docs/past.data.json`, encrypted with AES-GCM. The key comes from the
