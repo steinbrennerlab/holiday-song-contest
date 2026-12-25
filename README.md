@@ -148,7 +148,8 @@ page open, the page checks for a new phase when they come back to the tab.
 5. **Phase 5.** Set `phase` to `5` to close voting (everyone sees a "Waiting for the live reveal"
    screen until you unlock awards). During the live reveal, step `reveal_step` from `1` (Best
    guessers) → `2` (Most divisive) → `3` (Player totals) → `4` (Full reveal & winning song), or
-   set `reveal_step` straight to `4` / `yes` to reveal everything at once. On the podium, tied
+   set `reveal_step` straight to `4` / `yes` to reveal everything at once. After the podium, a heat
+   map shows who liked whose songs. On the podium, tied
    songs share a place and are revealed together, so a tie can put more than five songs on it. Use **Download CSV** on
    the page to keep a copy.
 
@@ -249,7 +250,7 @@ The tests and the local preview both run the real `Code.gs` against a fake Sheet
 in memory (`tools/fake-gas.js`). They need Node 18 or later and nothing else.
 
 ```bash
-node --test tests/backend.test.js     # tests that run a whole contest through the backend
+node --test tests/*.test.js           # tests: a whole contest through the backend, and the heat map
 node tools/dev-server.js --demo       # a preview at http://localhost:8787 with demo songs
 ```
 
@@ -274,13 +275,14 @@ To control the preview, open these addresses in the browser:
 | `docs/index.html`, `docs/style.css`, `docs/app.js` | The site |
 | `tools/midnight.py` and `tools/midnight.js` | Build the phase 5 film *The Midnight Shift* (v4). Run Python first for Kokoro narration, the score and captions, then Node for the animation and poster. Both scripts use the same system temp directory. Preview v4 with `?revealIntro=1`. The previous cut is preserved at [v3](docs/reveal-intro_v3.mp4), with its original poster and captions. |
 | `tools/render_reveal.js` and `tools/make_reveal_video.py` | Legacy v2 and v1 renderers. The original MP4s are preserved as `docs/reveal-intro_v2.mp4` and `docs/reveal-intro_v1.mp4`. To run the v2 renderer, first copy v2 to its working filename `docs/reveal-intro.mp4`. |
+| `docs/heatmap.js` | The "Who liked whose songs" heat map, used by the reveal and the "Previous years" page |
 | `docs/config.js` | The web app URL |
 | `docs/past.html`, `docs/past.js`, `docs/past.data.json` | The "Previous years" page and its encrypted data |
 | `tools/build_past.py` | Makes `docs/past.data.json` from the old results files |
 | `tools/past_playlists.py` | Makes the ranked Spotify playlists for the earlier years |
 | `tools/playlists.py` | Makes the Spotify playlist |
 | `tools/dev-server.js`, `tools/fake-gas.js`, `tools/spotify_search.py` | The local preview, the fake Apps Script services, and the Spotify search for the preview |
-| `tests/backend.test.js` | The backend tests |
+| `tests/backend.test.js`, `tests/heatmap.test.js` | The tests for the backend and the heat map |
 
 ## Troubleshooting
 

@@ -765,3 +765,56 @@ details.more[open] > summary { margin-bottom: 12px; }
 
 .year-photo { padding: 12px; margin-top: 0; }
 .year-photo img { display: block; width: auto; max-width: 100%; max-height: 480px; height: auto; margin: 0 auto; border-radius: 10px; }
+
+/* ---- Heat map: who liked whose songs (heatmap.js) ----------------------------------------- */
+
+/* One green, from light (few points) to dark (many). The dark theme runs the other way. */
+.heatmap {
+  --hm1: #dcebe3; --hm2: #b3d4c3; --hm3: #7db59b; --hm4: #37795d; --hm5: #1a4f3a;
+  --hm-low-ink: #1c2420; --hm-high-ink: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  .heatmap {
+    --hm1: #1f392f; --hm2: #285040; --hm3: #336b54; --hm4: #57b68a; --hm5: #93e6bf;
+    --hm-low-ink: #ecf1ed; --hm-high-ink: #0d1b14;
+  }
+}
+.heatmap .s1 { background: var(--hm1); }
+.heatmap .s2 { background: var(--hm2); }
+.heatmap .s3 { background: var(--hm3); }
+.heatmap .s4 { background: var(--hm4); color: var(--hm-high-ink); }
+.heatmap .s5 { background: var(--hm5); color: var(--hm-high-ink); }
+.hm-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px; margin: 12px 0 14px; }
+.hm-tile { background: var(--surface-2); border-radius: 10px; padding: 10px 12px; font-size: 14px; }
+.hm-tile h3 { font-size: 13px; color: var(--muted); }
+.hm-tile ul { list-style: none; margin: 4px 0 0; padding: 0; }
+.hm { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 2px; font-size: 13px; }
+.hm th { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hm thead th { text-overflow: clip; padding: 0 0 4px; vertical-align: bottom; text-align: center; }
+.hm tbody th { text-align: right; padding: 0 6px 0 0; }
+.hm-corner { width: 84px; font-size: 11px; line-height: 1.25; color: var(--muted); text-align: right; vertical-align: bottom; padding: 0 6px 4px 0; }
+.hm.many thead th span { writing-mode: vertical-rl; transform: rotate(180deg); max-height: 92px; overflow: hidden; text-overflow: ellipsis; }
+.hm tbody td { height: 34px; padding: 0; text-align: center; color: var(--muted); }
+.hm td.own { background: var(--surface-2); border-radius: 4px; }
+.hm button {
+  display: block; width: 100%; height: 34px; min-width: 0; min-height: 0; padding: 0; margin: 0;
+  border: 0; border-radius: 4px; font: 600 13px/1 var(--sans); font-variant-numeric: tabular-nums;
+  color: var(--hm-low-ink); cursor: pointer; box-shadow: none;
+}
+.hm .own button { background: none; color: var(--muted); font-weight: 500; }
+.hm button.s4, .hm button.s5 { color: var(--hm-high-ink); }
+.hm button.on, .hm button:focus-visible { outline: 2px solid var(--berry); outline-offset: 0; }
+.hm-legend { display: flex; align-items: center; justify-content: flex-end; gap: 2px; margin-top: 8px; }
+.hm-legend i { width: 18px; height: 10px; border-radius: 2px; }
+.hm-legend i:first-of-type { margin-left: 5px; }
+.hm-legend i:last-of-type { margin-right: 5px; }
+.hm-detail { margin: 8px 0 0; min-height: 3em; }
+@media (max-width: 520px) {
+  .hm thead th span { writing-mode: vertical-rl; transform: rotate(180deg); max-height: 92px; overflow: hidden; text-overflow: ellipsis; }
+  .hm-corner { width: 68px; }
+  .hm.many { border-spacing: 1px; }
+  .hm.many .hm-corner { width: 60px; padding-right: 4px; font-size: 10px; }
+  .hm.many tbody th { padding-right: 4px; font-size: 11px; }
+  .hm { font-size: 12px; }
+  .hm button { font-size: 12px; }
+}

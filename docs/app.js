@@ -1646,10 +1646,12 @@
       '<p class="muted small">' + plural(r.voters.length, 'player') + ' voted, and ' + plural(r.checkers, 'player') +
       ' said which songs they knew.</p>' + listenBar(songs) + '<div style="margin-top:12px">' +
       songs.map(resultRow).join('') + '</div></div>' +
+      LikedMap.html(songs, players.map(function (p) { return p.name; })) +
       playerTotalsCard(players) + divisiveCard(divisive) + guessersCard(guessing);
 
     if (!places.length) {
       app.innerHTML = restHtml;
+      LikedMap.wire(app);
       $('#csv').onclick = function () { downloadCsv(songs, players); };
       showCurtain(4);
       return;
@@ -1760,6 +1762,7 @@
 
     app.innerHTML = '<div class="card podium" id="podium-card"></div><div id="full-results" hidden>' + restHtml + '</div>';
     renderPodium();
+    LikedMap.wire(app);
     $('#csv').onclick = function () { downloadCsv(songs, players); };
     showCurtain(4);
   }

@@ -170,6 +170,7 @@
       ? '<div class="listen" style="margin-top:10px"><a class="btn sp" target="_blank" rel="noopener" href="' + h(y.spotifyUrl) + '">Spotify playlist, in ranked order</a></div>'
       : '';
     html += foldCard({ title: 'Song rankings', extra: listen, items: y.songs, render: songRow, listTag: 'div' });
+    html += LikedMap.html(y.songs, y.players.map(function (p) { return p.name; }));
 
     if (y.notes && y.notes.length) {
       html += '<div class="card"><h3 class="small">Notes</h3><ul class="rules small muted">' +
@@ -177,6 +178,7 @@
     }
     app.innerHTML = html;
     wireFolds(app);
+    LikedMap.wire(app);
   }
 
   // ---- Unlocking ---------------------------------------------------------------------------
