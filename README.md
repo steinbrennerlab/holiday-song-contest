@@ -148,7 +148,8 @@ page open, the page checks for a new phase when they come back to the tab.
 5. **Phase 5.** Set `phase` to `5` to close voting (everyone sees a "Waiting for the live reveal"
    screen until you unlock awards). During the live reveal, step `reveal_step` from `1` (Best
    guessers) → `2` (Most divisive) → `3` (Player totals) → `4` (Full reveal & winning song), or
-   set `reveal_step` straight to `4` / `yes` to reveal everything at once. Use **Download CSV** on
+   set `reveal_step` straight to `4` / `yes` to reveal everything at once. On the podium, tied
+   songs share a place and are revealed together, so a tie can put more than five songs on it. Use **Download CSV** on
    the page to keep a copy.
 
 Each player chooses a nickname that nobody else uses, such as "David S" when there are two

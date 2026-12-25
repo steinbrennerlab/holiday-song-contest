@@ -555,14 +555,18 @@ details.more[open] > summary { margin-bottom: 12px; }
 /* Interactive Top 5 stepped podium */
 .pedestals {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  /* app.js sets the columns: one for each place, wider when songs tie for it. */
   gap: 8px;
   align-items: end;
   margin: 18px 0 14px;
 }
 .ped { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.ped-caps { display: grid; gap: 8px; align-items: end; width: 100%; }
+.tie { font-size: 12px; font-weight: 700; }
+.rank .tie { display: block; line-height: 1; }
 .ped-cap {
   width: 100%;
+  min-width: 0;
   margin-bottom: 6px;
   text-align: center;
   min-height: 76px;
@@ -664,7 +668,7 @@ details.more[open] > summary { margin-bottom: 12px; }
 .guesses li.right b { color: var(--pine); }
 .guesses .by { color: var(--muted); }
 @media (max-width: 520px) {
-  .pedestals { gap: 4px; }
+  .pedestals, .ped-caps { gap: 4px; }
   .ped-title, .ped-who { font-size: 10px; }
   .podium-entry-head { grid-template-columns: 36px 52px 1fr; }
   .podium-entry-head .pts { grid-column: 3; }

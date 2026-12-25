@@ -1561,6 +1561,21 @@
       }).join('') + '</ol></div>';
   }
 
+  /**
+   * The podium's places, best first: every song ranked 1 to 5 that got points, grouped by rank.
+   * Tied songs share a place, so a tie can put more than 5 songs on the podium.
+   */
+  function podiumPlaces(songs) {
+    var places = [];
+    songs.forEach(function (s) {
+      if (s.rank > 5 || !(s.points > 0)) return;
+      var last = places[places.length - 1];
+      if (last && last.rank === s.rank) last.songs.push(s);
+      else places.push({ rank: s.rank, songs: [s] });
+    });
+    return places;
+  }
+
   function viewReveal() {
     var step = state.revealStep === undefined ? 4 : state.revealStep;
     if (step === 0) {
@@ -1607,8 +1622,7 @@
       return;
     }
 
-    var topList = songs.slice(0, Math.min(5, songs.length));
-    var hasTop = topList.length > 0 && topList[0].points > 0;
+    var places = podiumPlaces(songs);
     var extras = [];
     var topPlayer = state.perPerson > 1 && players[0] && players[0].points > 0 ? players[0] : null;
     if (topPlayer) {
@@ -1634,16 +1648,17 @@
       songs.map(resultRow).join('') + '</div></div>' +
       playerTotalsCard(players) + divisiveCard(divisive) + guessersCard(guessing);
 
-    if (!hasTop) {
+    if (!places.length) {
       app.innerHTML = restHtml;
       $('#csv').onclick = function () { downloadCsv(songs, players); };
       showCurtain(4);
       return;
     }
 
-    // Visual stepped podium order (Olympic layout: 4, 2, 1, 3, 5 — filtered to topList.length)
-    var podiumOrder = [3, 1, 0, 2, 4].filter(function (idx) { return idx < topList.length; });
-    var revealedCount = 0; // counts up from 0..topList.length, revealing index topList.length - 1 down to 0
+    // Visual stepped podium order (Olympic layout: 4th, 2nd, 1st, 3rd, 5th place — filtered to the places in use)
+    var podiumOrder = [3, 1, 0, 2, 4].filter(function (idx) { return idx < places.length; });
+    var topN = Math.min(5, places.reduce(function (n, p) { return n + p.songs.length; }, 0));
+    var revealedCount = 0; // places revealed so far, from the last place up to the winner; tied songs appear together
 
     function supportersHtml(s) {
       var list = s.supporters || [];
@@ -1654,11 +1669,11 @@
         }).join('') + '</div>';
     }
 
-    function podiumCardHtml(s, isNewest) {
+    function podiumCardHtml(s, isNewest, tied) {
       var isWinner = s.rank === 1;
       return '<article class="podium-entry' + (isWinner ? ' is-winner' : '') + (isNewest ? ' pop-in' : '') + '">' +
         '<div class="podium-entry-head">' +
-          '<div class="rank r' + s.rank + '">' + (isWinner ? '🏆' : '#' + s.rank) + '</div>' +
+          '<div class="rank r' + s.rank + '">' + (isWinner ? '🏆' : '#' + s.rank) + (tied ? '<span class="tie">tie</span>' : '') + '</div>' +
           thumb(s) +
           '<div class="podium-entry-meta">' +
             '<div class="t">' + h(s.title) + '</div>' +
@@ -1673,48 +1688,53 @@
     }
 
     function renderPodium() {
-      var done = revealedCount >= topList.length;
-      var nextIdx = topList.length - 1 - revealedCount;
-      var nextPos = nextIdx + 1;
+      var done = revealedCount >= places.length;
+      var next = done ? null : places[places.length - 1 - revealedCount];
       var headerTitle = done
-        ? (topList.filter(function (s) { return s.rank === 1; }).length > 1 ? 'Winning songs!' : 'The Top ' + topList.length + ' Podium')
-        : 'Top ' + topList.length + ' Countdown';
+        ? (places[0].songs.length > 1 ? 'Winning songs!' : 'The Top ' + topN + ' Podium')
+        : 'Top ' + topN + ' Countdown';
 
-      var pedestals = '<div class="pedestals" aria-label="Top ' + topList.length + ' podium">' +
-        podiumOrder.map(function (idx) {
-          var s = topList[idx];
-          var isRevealed = idx >= topList.length - revealedCount;
-          var pos = idx + 1;
-          var rankNum = isRevealed ? s.rank : pos;
-          var pedBg = bgImageStyle(s.image);
-          var cap = isRevealed
-            ? '<div class="ped-cap">' +
+      // Each place is one block. Tied songs stand side by side on it, in rows of up to 3.
+      var widths = podiumOrder.map(function (idx) { return Math.min(3, places[idx].songs.length); });
+      var pedestals = '<div class="pedestals" aria-label="Top ' + topN + ' podium" style="grid-template-columns:' +
+        widths.map(function (w) { return 'minmax(0,' + w + 'fr)'; }).join(' ') + '">' +
+        podiumOrder.map(function (idx, i) {
+          var place = places[idx];
+          var tied = place.songs.length > 1;
+          var isRevealed = idx >= places.length - revealedCount;
+          var caps = place.songs.map(function (s) {
+            if (!isRevealed) return '<div class="ped-cap locked"><span class="ped-q">?</span></div>';
+            var pedBg = bgImageStyle(s.image);
+            return '<div class="ped-cap">' +
                 '<div class="ped-thumb' + (pedBg ? '' : ' no-art') + '"' + pedBg + '></div>' +
                 '<div class="ped-title">' + h(s.title) + '</div>' +
                 '<div class="ped-who">' + h(s.submitter) + ' · <b>' + s.points + '</b></div>' +
-              '</div>'
-            : '<div class="ped-cap locked"><span class="ped-q">?</span></div>';
-          return '<div class="ped p' + pos + (isRevealed ? ' lit' : '') + '">' + cap +
-            '<div class="ped-block"><span class="ped-num">' + (isRevealed && rankNum === 1 ? '🏆' : '#' + rankNum) + '</span></div></div>';
+              '</div>';
+          }).join('');
+          return '<div class="ped p' + place.rank + (isRevealed ? ' lit' : '') + '">' +
+            '<div class="ped-caps" style="grid-template-columns:repeat(' + widths[i] + ',minmax(0,1fr))">' + caps + '</div>' +
+            '<div class="ped-block"><span class="ped-num">' + (isRevealed && place.rank === 1 ? '🏆' : '#' + place.rank) +
+            (tied ? ' <span class="tie">tie</span>' : '') + '</span></div></div>';
         }).join('') + '</div>';
 
       var controls = done
         ? (extras.length ? '<p class="podium-extras small muted">' + extras.join(' · ') + '</p>' : '')
         : '<div class="row podium-actions">' +
-            '<button type="button" class="' + (nextPos === 1 ? 'btn-gold' : 'primary') + '" id="podium-next">' +
-              (nextPos === 1 ? '🏆 Reveal #1 — Winning song!' : 'Reveal #' + nextPos) +
+            '<button type="button" class="' + (next.rank === 1 ? 'btn-gold' : 'primary') + '" id="podium-next">' +
+              (next.rank === 1
+                ? '🏆 Reveal #1 — Winning song' + (next.songs.length > 1 ? 's' : '') + '!'
+                : 'Reveal #' + next.rank + (next.songs.length > 1 ? ' (' + next.songs.length + '-way tie)' : '')) +
             '</button>' +
             '<button type="button" class="linkish small" id="podium-all">Reveal all</button>' +
           '</div>';
 
-      var entries = [];
-      for (var k = revealedCount - 1; k >= 0; k--) {
-        var idx = topList.length - 1 - k;
-        entries.push(podiumCardHtml(topList[idx], k === revealedCount - 1));
-      }
+      var newest = places.length - revealedCount;
+      var entries = places.slice(newest).map(function (place, i) {
+        return place.songs.map(function (s) { return podiumCardHtml(s, i === 0, place.songs.length > 1); }).join('');
+      });
 
       $('#podium-card').innerHTML =
-        '<p class="podium-label">' + (done ? 'Main prize · Top ' + topList.length : 'Click to unveil #' + topList.length + ' to #1') + '</p>' +
+        '<p class="podium-label">' + (done ? 'Main prize · Top ' + topN : 'Click to unveil #' + places[places.length - 1].rank + ' to #1') + '</p>' +
         '<h2>' + h(headerTitle) + '</h2>' +
         pedestals + controls +
         (entries.length ? '<div class="podium-feed">' + entries.join('') + '</div>' : '');
@@ -1732,7 +1752,7 @@
       var allBtn = $('#podium-all');
       if (allBtn) {
         allBtn.onclick = function () {
-          revealedCount = topList.length;
+          revealedCount = places.length;
           renderPodium();
         };
       }
